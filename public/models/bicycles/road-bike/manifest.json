@@ -1,0 +1,267 @@
+{
+  "id": "road-bike",
+  "version": "1",
+  "label": "Szosa (model demonstracyjny)",
+  "bicycleType": "road-bike",
+  "demo": true,
+  "file": "model.glb",
+  "schematic": "schematic.json",
+  "thumbnail": "thumbnail.webp",
+  "transform": {
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": 1
+  },
+  "components": {
+    "top_tube": {
+      "meshes": [
+        "top_tube"
+      ]
+    },
+    "down_tube": {
+      "meshes": [
+        "down_tube"
+      ]
+    },
+    "seat_tube": {
+      "meshes": [
+        "seat_tube"
+      ]
+    },
+    "head_tube": {
+      "meshes": [
+        "head_tube"
+      ]
+    },
+    "chain_stays": {
+      "meshes": [
+        "chain_stays"
+      ]
+    },
+    "seat_stays": {
+      "meshes": [
+        "seat_stays"
+      ]
+    },
+    "headset": {
+      "meshes": [
+        "headset"
+      ]
+    },
+    "bottom_bracket": {
+      "meshes": [
+        "bottom_bracket"
+      ]
+    },
+    "front_fork": {
+      "meshes": [
+        "front_fork"
+      ]
+    },
+    "front_tire": {
+      "meshes": [
+        "front_tire"
+      ]
+    },
+    "front_rim": {
+      "meshes": [
+        "front_rim"
+      ]
+    },
+    "front_spokes": {
+      "meshes": [
+        "front_spokes"
+      ]
+    },
+    "front_hub": {
+      "meshes": [
+        "front_hub"
+      ]
+    },
+    "rear_tire": {
+      "meshes": [
+        "rear_tire"
+      ]
+    },
+    "rear_rim": {
+      "meshes": [
+        "rear_rim"
+      ]
+    },
+    "rear_spokes": {
+      "meshes": [
+        "rear_spokes"
+      ]
+    },
+    "rear_hub": {
+      "meshes": [
+        "rear_hub"
+      ]
+    },
+    "front_disc": {
+      "meshes": [
+        "front_disc"
+      ]
+    },
+    "front_brake_caliper": {
+      "meshes": [
+        "front_brake_caliper"
+      ]
+    },
+    "front_brake_pads": {
+      "meshes": [
+        "front_brake_pads"
+      ]
+    },
+    "rear_disc": {
+      "meshes": [
+        "rear_disc"
+      ]
+    },
+    "rear_brake_caliper": {
+      "meshes": [
+        "rear_brake_caliper"
+      ]
+    },
+    "rear_brake_pads": {
+      "meshes": [
+        "rear_brake_pads"
+      ]
+    },
+    "chainring": {
+      "meshes": [
+        "chainring"
+      ]
+    },
+    "crank_arm_right": {
+      "meshes": [
+        "crank_arm_right"
+      ]
+    },
+    "pedals": {
+      "meshes": [
+        "pedals"
+      ]
+    },
+    "crank_arm_left": {
+      "meshes": [
+        "crank_arm_left"
+      ]
+    },
+    "cassette": {
+      "meshes": [
+        "cassette"
+      ]
+    },
+    "chain": {
+      "meshes": [
+        "chain"
+      ]
+    },
+    "rear_derailleur": {
+      "meshes": [
+        "rear_derailleur"
+      ]
+    },
+    "front_derailleur": {
+      "meshes": [
+        "front_derailleur"
+      ]
+    },
+    "seatpost": {
+      "meshes": [
+        "seatpost"
+      ]
+    },
+    "seatpost_clamp": {
+      "meshes": [
+        "seatpost_clamp"
+      ]
+    },
+    "saddle": {
+      "meshes": [
+        "saddle"
+      ]
+    },
+    "stem": {
+      "meshes": [
+        "stem"
+      ]
+    },
+    "handlebar": {
+      "meshes": [
+        "handlebar"
+      ]
+    },
+    "grips": {
+      "meshes": [
+        "grips"
+      ]
+    },
+    "rear_brake_lever": {
+      "meshes": [
+        "rear_brake_lever"
+      ]
+    },
+    "front_brake_lever": {
+      "meshes": [
+        "front_brake_lever"
+      ]
+    },
+    "front_brake_hose": {
+      "meshes": [
+        "front_brake_hose"
+      ]
+    },
+    "rear_brake_hose": {
+      "meshes": [
+        "rear_brake_hose"
+      ]
+    },
+    "shift_cable": {
+      "meshes": [
+        "shift_cable"
+      ]
+    },
+    "display": {
+      "meshes": [
+        "display"
+      ]
+    },
+    "bottle": {
+      "meshes": [
+        "bottle"
+      ]
+    },
+    "bottle_cage": {
+      "meshes": [
+        "bottle_cage"
+      ]
+    },
+    "shifter": {
+      "hotspot": {
+        "position": [
+          0.6164,
+          0.8564,
+          0.2001
+        ],
+        "radius": 0.026,
+        "note": "Manetka jest zintegrowana z dźwignią hamulca."
+      }
+    },
+    "front_shifter": {
+      "hotspot": {
+        "position": [
+          0.6164,
+          0.8564,
+          -0.2001
+        ],
+        "radius": 0.026,
+        "note": "Manetka jest zintegrowana z dźwignią hamulca."
+      }
+    }
+  }
+}

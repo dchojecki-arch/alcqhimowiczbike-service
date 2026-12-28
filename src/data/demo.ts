@@ -1,0 +1,144 @@
+/**
+ * Dane demonstracyjne. Wszystkie osoby, rowery i numery są zmyślone, a interfejs pokazuje
+ * przy nich oznaczenie „Dane demonstracyjne". Historia powstaje przez prawdziwe reguły backendu,
+ * więc statusy i zalecenia wynikają z wpisów, a nie z ręcznie ustawionych wartości.
+ */
+import { createBikeService, type PhotoStorage } from '../backend/bikeService';
+import { emptySnapshot, MemoryStore, type Snapshot } from '../backend/store';
+import type { Bicycle, BicycleComponent, ReplacedPart, ServiceOrder, ServiceType, User } from '../domain/entities';
+import { COMPONENT_REGISTRY } from '../domain/registry';
+import type { ComponentStatus } from '../domain/status';
+
+export const DEMO_USERS = {
+  technician: { id: 'usr_tech', name: 'Marek Zieliński', role: 'technician', customerId: null },
+  client: { id: 'usr_client', name: 'Anna Nowak', role: 'client', customerId: 'cus_anna' },
+} satisfies Record<string, User>;
+
+const bike = (id: string, customerId: string, brand: string, model: string, type: Bicycle['type'], year: number, mileage: number, model3DId: string | null = type): Bicycle =>
+  ({ id, customerId, brand, model, type, year, mileage, model3DId, serialNumber: `DEMO-${id.slice(-3).toUpperCase()}`, frameNumber: null });
+
+const BIKES: Bicycle[] = [
+  bike('bic_mtb', 'cus_anna', 'Demo', 'Trail 29', 'mountain-bike', 2024, 0),
+  bike('bic_city', 'cus_anna', 'Demo', 'City 7', 'city-bike', 2021, 0),
+  bike('bic_ebike', 'cus_piotr', 'Demo', 'E-Trail', 'ebike', 2025, 0),
+  bike('bic_road', 'cus_piotr', 'Demo', 'Road Disc', 'road-bike', 2023, 0),
+  bike('bic_gravel', 'cus_piotr', 'Demo', 'Gravel 1x', 'gravel-bike', 2024, 0),
+  bike('bic_nomodel', 'cus_piotr', 'Demo', 'Rower bez modelu 3D', 'city-bike', 2016, 0, null),
+];
+
+/** Części, których dany rower nie ma. Pozostałe opcjonalne trzeba wymienić jawnie w `has`. */
+const HAS: Record<string, string[]> = {
+  bic_mtb: ['suspension_fork', 'front_disc', 'rear_disc', 'front_brake_hose', 'rear_brake_hose', 'rear_derailleur', 'shifter', 'shifter_controls', 'shift_cable', 'pedals'],
+  bic_city: ['front_fork', 'front_brake_hose', 'rear_brake_hose', 'rear_derailleur', 'shifter', 'shifter_controls', 'shift_cable', 'pedals', 'bell', 'lights_front', 'lights_rear', 'mudguards', 'kickstand', 'luggage_rack'],
+  bic_ebike: ['suspension_fork', 'front_disc', 'rear_disc', 'front_brake_hose', 'rear_brake_hose', 'rear_derailleur', 'shifter', 'shifter_controls', 'shift_cable', 'pedals', 'lights_front', 'lights_rear', 'motor', 'battery', 'motor_controller', 'display_unit', 'wiring', 'charging_port', 'torque_sensor'],
+  bic_road: ['front_fork', 'front_disc', 'rear_disc', 'front_brake_hose', 'rear_brake_hose', 'rear_derailleur', 'front_derailleur', 'shifter', 'front_shifter', 'shifter_controls', 'shift_cable', 'pedals', 'display', 'bottle_cage', 'bottle'],
+  bic_gravel: ['front_fork', 'front_disc', 'rear_disc', 'front_brake_hose', 'rear_brake_hose', 'rear_derailleur', 'shifter', 'shifter_controls', 'shift_cable', 'pedals', 'display', 'bottle_cage', 'lights_front', 'lights_rear'],
+  bic_nomodel: ['front_fork', 'pedals'],
+};
+
+type Fit = [manufacturer: string, model: string, catalog: string | null, specs?: Record<string, string>];
+const FITTED: Record<string, Record<string, Fit>> = {
+  bic_mtb: {
+    front_brake: ['Shimano', 'Deore M6100', null, { Typ: 'Tarczowy, hydrauliczny', Płyn: 'Olej mineralny' }],
+    front_brake_pads: ['Shimano', 'B05S', null, { Mieszanka: 'Żywiczna' }], front_disc: ['Shimano', 'SM-RT64', null, { Średnica: '180 mm', Mocowanie: 'Center Lock', 'Grubość minimalna': '1,5 mm' }],
+    rear_disc: ['Shimano', 'SM-RT64', null, { Średnica: '180 mm', Mocowanie: 'Center Lock', 'Grubość minimalna': '1,5 mm' }],
+    chain: ['Shimano', 'CN-M6100', null, { 'Liczba biegów': '12', 'Liczba ogniw': '118' }], cassette: ['Shimano', 'CS-M6100', null, { Zakres: '10–51', 'Liczba biegów': '12' }],
+    front_tire: ['Schwalbe', 'Nobby Nic', null, { Rozmiar: '29 × 2,40', System: 'Bezdętkowy' }], rear_tire: ['Schwalbe', 'Nobby Nic', null, { Rozmiar: '29 × 2,40', System: 'Bezdętkowy' }],
+    main_frame: ['Demo', 'Trail 29', null, { Materiał: 'Aluminium', Rozmiar: 'L' }],
+  },
+};
+
+type Step = [componentId: string, date: string, type: ServiceType, km: number, status: ComponentStatus, text: string, cost?: number | null, part?: Partial<ReplacedPart> & { name: string }, order?: string, recommendation?: string];
+const HISTORY: Record<string, Step[]> = {
+  bic_mtb: [
+    ['front_tire', '2026-03-15', 'REPLACEMENT', 1240, 'REPLACED', 'Wymiana opony na nową, uzupełnienie mleka uszczelniającego.', 24900, { name: 'Opona 29 × 2,40', manufacturer: 'Schwalbe', model: 'Nobby Nic' }, 'ord_mtb1'],
+    ['front_wheel', '2026-05-20', 'ADJUSTMENT', 1610, 'GOOD', 'Centrowanie koła. Bicie boczne poniżej 0,3 mm.', 7000, undefined, 'ord_mtb2'],
+    ['chain', '2026-05-20', 'REPLACEMENT', 1610, 'REPLACED', 'Łańcuch wydłużony o 0,8%, wymieniony na nowy.', 15900, { name: 'Łańcuch 12-rzędowy', manufacturer: 'Shimano', model: 'CN-M6100' }, 'ord_mtb2'],
+    ['front_hub', '2026-08-10', 'REPAIR', 2080, 'GOOD', 'Wymiana łożysk piasty. Luz usunięty.', 12000, undefined, 'ord_mtb3'],
+    ['front_brake_pads', '2026-08-15', 'REPLACEMENT', 2110, 'REPLACED', 'Okładziny poniżej 0,7 mm. Założono nowe klocki i dotarto.', 13500, { name: 'Klocki hamulcowe', manufacturer: 'Shimano', model: 'B05S' }, 'ord_mtb3'],
+    ['front_brake', '2026-10-20', 'INSPECTION', 2460, 'GOOD', 'Kontrola układu hamulcowego. Skok dźwigni prawidłowy.', 0, undefined, 'ord_mtb4'],
+    ['suspension_fork', '2026-10-20', 'REPAIR', 2460, 'GOOD', 'Serwis dolnych goleni: nowe uszczelki i olej.', 22000, undefined, 'ord_mtb4'],
+    ['main_frame', '2026-10-20', 'INSPECTION', 2460, 'GOOD', 'Spawy i łączenia bez pęknięć.', 0, undefined, 'ord_mtb4'],
+    ['bottom_bracket', '2026-12-12', 'INSPECTION', 2790, 'GOOD', 'Brak luzu, łożyska pracują cicho.', 0, undefined, 'ord_mtb5'],
+    ['front_brake_caliper', '2026-12-12', 'ADJUSTMENT', 2790, 'ATTENTION', 'Regulacja zacisku. Jeden tłoczek wraca wolniej.', 4000, undefined, 'ord_mtb5', 'Sprawdź tłoczek zacisku po około 100 km. Jeśli nadal wraca wolno, potrzebne będzie czyszczenie zacisku.'],
+    ['cassette', '2026-12-12', 'INSPECTION', 2790, 'WORN', 'Trzy środkowe koronki wyraźnie zużyte. Łańcuch przeskakuje pod obciążeniem.', 0, undefined, 'ord_mtb5'],
+    ['rear_derailleur', '2026-12-12', 'INSPECTION', 2790, 'REPAIR', 'Wózek wygięty po uderzeniu, hak do prostowania.', 0, undefined, 'ord_mtb5'],
+    ['front_wheel', '2026-12-15', 'INSPECTION', 2810, 'GOOD', 'Kontrola luzów. Bez uwag.', 0, undefined, 'ord_mtb5'],
+  ],
+  bic_city: [
+    ['chain', '2026-04-08', 'CLEANING', 3900, 'GOOD', 'Czyszczenie i smarowanie napędu.', 4000, undefined, 'ord_city1'],
+    ['rear_tire', '2026-04-08', 'INSPECTION', 3900, 'ATTENTION', 'Drobne pęknięcia na boku opony.', 0, undefined, 'ord_city1'],
+    ['lights_rear', '2026-09-02', 'REPLACEMENT', 4420, 'REPLACED', 'Stara lampa nie świeciła. Zamontowano nową.', 6900, { name: 'Lampa tylna na bagażnik' }, 'ord_city2'],
+    ['rear_brake_pads', '2026-09-02', 'INSPECTION', 4420, 'WORN', 'Okładziny starte do znacznika.', 0, undefined, 'ord_city2'],
+  ],
+  bic_ebike: [
+    ['motor', '2026-06-11', 'INSPECTION', 980, 'GOOD', 'Diagnostyka bez kodów błędów.', 9000, undefined, 'ord_eb1'],
+    ['battery', '2026-06-11', 'INSPECTION', 980, 'GOOD', 'Pojemność mierzona zgodna z normą.', 0, undefined, 'ord_eb1'],
+    ['chain', '2026-11-05', 'INSPECTION', 1870, 'WORN', 'Wydłużenie 0,75%. Zalecana wymiana.', 0, undefined, 'ord_eb2'],
+    ['torque_sensor', '2026-11-05', 'ADJUSTMENT', 1870, 'GOOD', 'Kalibracja czujnika.', 5000, undefined, 'ord_eb2'],
+  ],
+  bic_road: [
+    ['front_brake', '2026-07-19', 'REPAIR', 5200, 'GOOD', 'Odpowietrzenie układu.', 9000, undefined, 'ord_rd1'],
+    ['rear_tire', '2026-07-19', 'REPLACEMENT', 5200, 'REPLACED', 'Wymiana po przecięciu bieżnika.', 21900, { name: 'Opona 700 × 28C' }, 'ord_rd1'],
+    ['headset', '2026-10-03', 'INSPECTION', 6350, 'ATTENTION', 'Lekki luz, skasowany. Do ponownej kontroli.', 0, undefined, 'ord_rd2'],
+  ],
+  bic_gravel: [['rear_wheel', '2026-09-14', 'ADJUSTMENT', 1450, 'GOOD', 'Centrowanie i wyrównanie naciągu szprych.', 7000, undefined, 'ord_gr1']],
+  bic_nomodel: [['chain', '2026-05-06', 'INSPECTION', 8100, 'ATTENTION', 'Wydłużenie 0,5%.', 0, undefined, 'ord_nm1']],
+};
+
+const ORDERS: [string, string, string, string, 'OPEN' | 'CLOSED'][] = [
+  ['ord_mtb1', 'bic_mtb', 'Wymiana opony', '2026-03-15', 'CLOSED'], ['ord_mtb2', 'bic_mtb', 'Przegląd wiosenny', '2026-05-20', 'CLOSED'], ['ord_mtb3', 'bic_mtb', 'Piasta i hamulce', '2026-08-10', 'CLOSED'],
+  ['ord_mtb4', 'bic_mtb', 'Przegląd jesienny', '2026-10-20', 'CLOSED'], ['ord_mtb5', 'bic_mtb', 'Diagnostyka po uderzeniu', '2026-12-12', 'OPEN'],
+  ['ord_city1', 'bic_city', 'Przegląd podstawowy', '2026-04-08', 'CLOSED'], ['ord_city2', 'bic_city', 'Oświetlenie i hamulce', '2026-09-02', 'OPEN'],
+  ['ord_eb1', 'bic_ebike', 'Przegląd gwarancyjny', '2026-06-11', 'CLOSED'], ['ord_eb2', 'bic_ebike', 'Przegląd napędu', '2026-11-05', 'OPEN'],
+  ['ord_rd1', 'bic_road', 'Hamulce i opona', '2026-07-19', 'CLOSED'], ['ord_rd2', 'bic_road', 'Kontrola sterów', '2026-10-03', 'CLOSED'],
+  ['ord_gr1', 'bic_gravel', 'Centrowanie koła', '2026-09-14', 'CLOSED'], ['ord_nm1', 'bic_nomodel', 'Kontrola napędu', '2026-05-06', 'CLOSED'],
+];
+
+export interface DemoPhoto { componentId: string; bicycleId: string; date: string; category: 'BEFORE' | 'DURING' | 'AFTER' | 'DAMAGE' | 'REPLACED_PART'; description: string; url: string; thumb: string }
+
+export async function buildDemoSnapshot(photos: DemoPhoto[] = []): Promise<Snapshot> {
+  const snap = emptySnapshot();
+  snap.users = [...Object.values(DEMO_USERS)];
+  snap.customers = [{ id: 'cus_anna', name: 'Anna Nowak' }, { id: 'cus_piotr', name: 'Piotr Kowalczyk' }];
+  snap.bicycles = structuredClone(BIKES);
+  snap.orders = ORDERS.map(([id, bicycleId, title, openedAt, status], i): ServiceOrder => ({ id, bicycleId, number: `DEMO/${String(i + 1).padStart(3, '0')}`, title, openedAt, status }));
+  for (const b of BIKES) {
+    const has = new Set(HAS[b.id]);
+    // Rower miejski ma hamulce szczękowe, więc jego zespół hamulca nie zawiera tarczy.
+    snap.components.push(...COMPONENT_REGISTRY.filter((r) => !r.optional || has.has(r.componentId)).map((r): BicycleComponent => {
+      const f = FITTED[b.id]?.[r.componentId];
+      return { id: `${b.id}__${r.componentId}`, bicycleId: b.id, componentRegistryId: r.componentId, manufacturer: f?.[0] ?? null, model: f?.[1] ?? null, catalogNumber: f?.[2] ?? null, serialNumber: null, installationDate: null, mileageAtInstallation: null, status: 'UNKNOWN', specifications: f?.[3] ?? {} };
+    }));
+  }
+
+  const store = new MemoryStore(snap);
+  let clock = new Date();
+  let n = 0;
+  const service = createBikeService({ store, now: () => clock, newId: () => `demo_${++n}`, resolveManifestUrl: () => null });
+  for (const [bicycleId, steps] of Object.entries(HISTORY))
+    for (const [componentId, serviceDate, serviceType, mileage, statusAfter, description, cost = null, part, serviceOrderId = null, recommendation = null] of steps) {
+      clock = new Date(`${serviceDate}T12:${String(n % 60).padStart(2, '0')}:00Z`);
+      await service.createComponentServiceEntry(DEMO_USERS.technician, {
+        bicycleId, componentId, serviceOrderId, serviceDate, serviceType, description, mileage, statusAfter, cost, recommendation, resolvedIssueIds: [], approved: true,
+        replacedParts: part ? [{ manufacturer: null, model: null, catalogNumber: null, ...part }] : [],
+      });
+    }
+  clock = new Date('2026-12-20T17:20:00Z');
+  await service.reportIssue(DEMO_USERS.client, { bicycleId: 'bic_mtb', componentId: 'chain', kind: 'NOISE', description: 'Napęd głośno pracuje na dwóch największych koronkach.' });
+
+  const out = store.snapshot();
+  out.photos = photos.map((p, i) => {
+    const entry = out.history.find((h) => h.bicycleId === p.bicycleId && h.componentId === p.componentId && h.serviceDate === p.date);
+    return { id: `demo_photo_${i + 1}`, bicycleId: p.bicycleId, componentId: p.componentId, serviceOrderId: entry?.serviceOrderId ?? null, historyEntryId: entry?.id ?? null, imageUrl: p.url, thumbnailUrl: p.thumb, category: p.category, description: p.description, createdAt: `${p.date}T13:0${i % 10}:00.000Z`, authorId: DEMO_USERS.technician.id, authorName: DEMO_USERS.technician.name };
+  });
+  return out;
+}
+
+export const demoManifestUrl = (base: string) => (model3DId: string) => `${base}models/bicycles/${encodeURIComponent(model3DId)}/manifest.json`;
+
+export async function createDemoService(base: string, photos: DemoPhoto[], photoStorage?: PhotoStorage) {
+  const store = new MemoryStore(await buildDemoSnapshot(photos));
+  return createBikeService({ store, photos: photoStorage, resolveManifestUrl: demoManifestUrl(base) });
+}
+
