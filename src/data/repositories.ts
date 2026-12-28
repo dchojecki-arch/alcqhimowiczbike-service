@@ -2,7 +2,8 @@ import type { z } from 'zod';
 import { ServiceError, type ServiceErrorCode } from '../backend/errors';
 import type { BikeService } from '../backend/bikeService';
 import type { User } from '../domain/entities';
-import type { BikeRepository } from './repository';
+import { shopInfoSchema } from '../domain/shop';
+import type { AccountClient, BikeRepository } from './repository';
 import { ROUTES, type Route, type RouteName } from './routes';
 
 type Call = <N extends RouteName>(name: N, params?: Record<string, string>, body?: unknown) => Promise<z.infer<(typeof ROUTES)[N]['response']>>;
@@ -25,6 +26,30 @@ function fromCall(call: Call): BikeRepository {
     correctServiceEntry: (i) => call('correctServiceEntry', {}, i),
     uploadComponentPhoto: (i) => call('uploadComponentPhoto', {}, i),
     reportIssue: (i) => call('reportIssue', {}, i),
+    getSettings: () => call('getSettings'),
+    saveSettings: (i) => call('saveSettings', {}, i),
+    listEstimates: (bicycleId) => call('listEstimates', { bicycleId }),
+    saveEstimate: (i) => call('saveEstimate', {}, i),
+    sendEstimate: (id) => call('sendEstimate', {}, { id }),
+    withdrawEstimate: (id) => call('withdrawEstimate', {}, { id }),
+    decideEstimate: (i) => call('decideEstimate', {}, i),
+    completeEstimate: (id) => call('completeEstimate', {}, { id }),
+    getPassport: (bicycleId) => call('getPassport', { bicycleId }),
+    getWarranties: (bicycleId) => call('getWarranties', { bicycleId }),
+    addWarranty: (i) => call('addWarranty', {}, i),
+    completeInspection: (i) => call('completeInspection', {}, i),
+    getLoyaltyCard: (bicycleId) => call('getLoyaltyCard', { bicycleId }),
+    changeLoyalty: (i) => call('changeLoyalty', {}, i),
+    listNotifications: () => call('listNotifications'),
+    markNotificationsRead: () => call('markNotificationsRead', {}, {}),
+    sendMessage: (i) => call('sendMessage', {}, i),
+    getChannels: () => call('getChannels'),
+    saveContact: (i) => call('saveContact', {}, i),
+    listDeliveries: (bicycleId) => call('listDeliveries', { bicycleId }),
+    saveComponent: (i) => call('saveComponent', {}, i),
+    listCustomers: () => call('listCustomers'),
+    createBicycle: (i) => call('createBicycle', {}, i),
+    issueAccess: (id) => call('issueAccess', {}, { id }),
   };
 }
 
@@ -34,18 +59,35 @@ function check<N extends RouteName>(name: N, data: unknown) {
   return r.data as z.infer<(typeof ROUTES)[N]['response']>;
 }
 
-export function createHttpRepository(baseUrl = '/api', fetchImpl: typeof fetch = (...a) => fetch(...a)): BikeRepository {
+type Fetch = typeof fetch;
+const browserFetch: Fetch = (...a) => fetch(...a);
+
+async function request(fetchImpl: Fetch, url: string, method: 'GET' | 'POST', body?: unknown): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await fetchImpl(url, { method, credentials: 'same-origin', ...(method === 'POST' ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) } : {}) });
+  } catch { throw new ServiceError('UNAVAILABLE', 'Brak połączenia z serwerem. Sprawdź internet i spróbuj ponownie.'); }
+  const json = await res.json().catch(() => null) as { error?: { code: ServiceErrorCode; message: string; fields?: Record<string, string> } } | null;
+  if (!res.ok) throw new ServiceError(json?.error?.code ?? 'UNAVAILABLE', json?.error?.message ?? `Serwer odpowiedział błędem ${res.status}.`, json?.error?.fields);
+  return json;
+}
+
+export function createHttpRepository(baseUrl = '/api', fetchImpl: Fetch = browserFetch): BikeRepository {
   return fromCall(async (name, params = {}, body) => {
     const r: Route = ROUTES[name];
-    const url = baseUrl + r.path.replace(/:(\w+)/g, (_, k: string) => encodeURIComponent(params[k] ?? ''));
-    let res: Response;
-    try {
-      res = await fetchImpl(url, { method: r.method, credentials: 'same-origin', ...(r.method === 'POST' ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-    } catch { throw new ServiceError('UNAVAILABLE', 'Brak połączenia z serwerem. Sprawdź internet i spróbuj ponownie.'); }
-    const json = await res.json().catch(() => null) as { error?: { code: ServiceErrorCode; message: string; fields?: Record<string, string> } } | null;
-    if (!res.ok) throw new ServiceError(json?.error?.code ?? 'UNAVAILABLE', json?.error?.message ?? `Serwer odpowiedział błędem ${res.status}.`, json?.error?.fields);
-    return check(name, json);
+    return check(name, await request(fetchImpl, baseUrl + r.path.replace(/:(\w+)/g, (_, k: string) => encodeURIComponent(params[k] ?? '')), r.method, body));
   });
+}
+
+/** Sesja jest w ciasteczku HttpOnly, więc kod strony nigdy nie widzi tokenu. */
+export function createHttpAccount(baseUrl = '/api', fetchImpl: Fetch = browserFetch): AccountClient {
+  const post = async (path: string, body: unknown) => { await request(fetchImpl, baseUrl + path, 'POST', body); };
+  return {
+    getShopInfo: async () => shopInfoSchema.parse(await request(fetchImpl, `${baseUrl}/shop`, 'GET')),
+    login: (login, password) => post('/auth/login', { login, password }),
+    logout: () => post('/auth/logout', {}),
+    changePassword: (input) => post('/auth/password', input),
+  };
 }
 
 /** Tryb demonstracyjny: te same reguły i uprawnienia co na serwerze, ale w pamięci przeglądarki. */

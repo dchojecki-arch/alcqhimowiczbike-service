@@ -3,7 +3,10 @@
  * przy nich oznaczenie „Dane demonstracyjne". Historia powstaje przez prawdziwe reguły backendu,
  * więc statusy i zalecenia wynikają z wpisów, a nie z ręcznie ustawionych wartości.
  */
+import { createAuth } from '../backend/auth';
 import { createBikeService, type PhotoStorage } from '../backend/bikeService';
+import { hashPassword } from '../backend/passwords';
+import { DEFAULT_SETTINGS } from '../domain/shop';
 import { emptySnapshot, MemoryStore, type Snapshot } from '../backend/store';
 import type { Bicycle, BicycleComponent, ReplacedPart, ServiceOrder, ServiceType, User } from '../domain/entities';
 import { COMPONENT_REGISTRY } from '../domain/registry';
@@ -13,9 +16,18 @@ export const DEMO_USERS = {
   technician: { id: 'usr_tech', name: 'Marek Zieliński', role: 'technician', customerId: null },
   client: { id: 'usr_client', name: 'Anna Nowak', role: 'client', customerId: 'cus_anna' },
 } satisfies Record<string, User>;
+const PIOTR: User = { id: 'usr_piotr', name: 'Piotr Kowalczyk', role: 'client', customerId: 'cus_piotr' };
 
+/** Jawne hasła istnieją tylko dla zmyślonych kont. Serwer produkcyjny nie wczytuje tych danych. */
+export const DEMO_LOGINS = {
+  client: { login: 'BK-DEMO-0001', password: 'demo-klient-2026' },
+  technician: { login: 'serwis', password: 'demo-serwis-2026' },
+} as const;
+const DEMO_ITERATIONS = 1000;
+
+let bikeCount = 0;
 const bike = (id: string, customerId: string, brand: string, model: string, type: Bicycle['type'], year: number, mileage: number, model3DId: string | null = type): Bicycle =>
-  ({ id, customerId, brand, model, type, year, mileage, model3DId, serialNumber: `DEMO-${id.slice(-3).toUpperCase()}`, frameNumber: null });
+  ({ id, customerId, number: `BK-DEMO-${String(++bikeCount).padStart(4, '0')}`, brand, model, type, year, mileage, model3DId, serialNumber: `DEMO-${id.slice(-3).toUpperCase()}`, frameNumber: null });
 
 const BIKES: Bicycle[] = [
   bike('bic_mtb', 'cus_anna', 'Demo', 'Trail 29', 'mountain-bike', 2024, 0),
@@ -99,8 +111,13 @@ export interface DemoPhoto { componentId: string; bicycleId: string; date: strin
 
 export async function buildDemoSnapshot(photos: DemoPhoto[] = []): Promise<Snapshot> {
   const snap = emptySnapshot();
-  snap.users = [...Object.values(DEMO_USERS)];
-  snap.customers = [{ id: 'cus_anna', name: 'Anna Nowak' }, { id: 'cus_piotr', name: 'Piotr Kowalczyk' }];
+  snap.users = [...Object.values(DEMO_USERS), PIOTR];
+  const changedAt = '2026-01-05T09:00:00.000Z';
+  snap.credentials = await Promise.all(([[DEMO_USERS.client, null, DEMO_LOGINS.client.password], [PIOTR, null, DEMO_LOGINS.client.password], [DEMO_USERS.technician, DEMO_LOGINS.technician.login, DEMO_LOGINS.technician.password]] as const)
+    .map(async ([u, login, password]) => ({ id: u.id, login, passwordHash: await hashPassword(password, DEMO_ITERATIONS), changedAt })));
+  // Dane firmy, marki i zasady karty są prawdziwe. Zmyślone są osoby, rowery i wpisy.
+  snap.settings = [{ id: 'shop', data: DEFAULT_SETTINGS }];
+  snap.customers = [{ id: 'cus_anna', name: 'Anna Nowak', phone: null, email: null }, { id: 'cus_piotr', name: 'Piotr Kowalczyk', phone: null, email: null }];
   snap.bicycles = structuredClone(BIKES);
   snap.orders = ORDERS.map(([id, bicycleId, title, openedAt, status], i): ServiceOrder => ({ id, bicycleId, number: `DEMO/${String(i + 1).padStart(3, '0')}`, title, openedAt, status }));
   for (const b of BIKES) {
@@ -115,7 +132,7 @@ export async function buildDemoSnapshot(photos: DemoPhoto[] = []): Promise<Snaps
   const store = new MemoryStore(snap);
   let clock = new Date();
   let n = 0;
-  const service = createBikeService({ store, now: () => clock, newId: () => `demo_${++n}`, resolveManifestUrl: () => null });
+  const service = createBikeService({ store, now: () => clock, newId: () => `demo_${++n}`, passwordIterations: DEMO_ITERATIONS, resolveManifestUrl: () => null });
   for (const [bicycleId, steps] of Object.entries(HISTORY))
     for (const [componentId, serviceDate, serviceType, mileage, statusAfter, description, cost = null, part, serviceOrderId = null, recommendation = null] of steps) {
       clock = new Date(`${serviceDate}T12:${String(n % 60).padStart(2, '0')}:00Z`);
@@ -127,7 +144,10 @@ export async function buildDemoSnapshot(photos: DemoPhoto[] = []): Promise<Snaps
   clock = new Date('2026-12-20T17:20:00Z');
   await service.reportIssue(DEMO_USERS.client, { bicycleId: 'bic_mtb', componentId: 'chain', kind: 'NOISE', description: 'Napęd głośno pracuje na dwóch największych koronkach.' });
 
+  await addCustomerService(service, (iso) => { clock = new Date(iso); });
+
   const out = store.snapshot();
+  for (const x of out.notifications) if (x.createdAt < '2026-12-15') x.readAt = x.createdAt;
   out.photos = photos.map((p, i) => {
     const entry = out.history.find((h) => h.bicycleId === p.bicycleId && h.componentId === p.componentId && h.serviceDate === p.date);
     return { id: `demo_photo_${i + 1}`, bicycleId: p.bicycleId, componentId: p.componentId, serviceOrderId: entry?.serviceOrderId ?? null, historyEntryId: entry?.id ?? null, imageUrl: p.url, thumbnailUrl: p.thumb, category: p.category, description: p.description, createdAt: `${p.date}T13:0${i % 10}:00.000Z`, authorId: DEMO_USERS.technician.id, authorName: DEMO_USERS.technician.name };
@@ -135,10 +155,51 @@ export async function buildDemoSnapshot(photos: DemoPhoto[] = []): Promise<Snaps
   return out;
 }
 
-export const demoManifestUrl = (base: string) => (model3DId: string) => `${base}models/bicycles/${encodeURIComponent(model3DId)}/manifest.json`;
+type Service = ReturnType<typeof createBikeService>;
+/** Gwarancje, kosztorysy i pieczątki przechodzą przez te same reguły co w pracy serwisu. */
+async function addCustomerService(s: Service, at: (iso: string) => void) {
+  const { technician: tech, client } = DEMO_USERS;
+  const warranty = async (bicycleId: string, startsAt: string, endsAt: string, inspections: [string, string, number | null][], done: [string, number, string][]) => {
+    at(`${startsAt}T10:00:00Z`);
+    const w = await s.addWarranty(tech, { bicycleId, title: 'Gwarancja na rower', provider: 'Demo', startsAt, endsAt, terms: 'Warunkiem są przeglądy w terminie. Gwarancja nie obejmuje części zużywalnych.', inspections: inspections.map(([name, dueDate, dueMileage]) => ({ name, dueDate, dueMileage })) });
+    for (const [i, [doneAt, doneMileage, note]] of done.entries()) { at(`${doneAt}T15:00:00Z`); await s.completeInspection(tech, { id: w.inspections[i]!.id, doneAt, doneMileage, note }); }
+  };
+  await warranty('bic_mtb', '2025-03-10', '2027-03-10', [['Przegląd zerowy', '2025-04-10', 300], ['Przegląd po pierwszym roku', '2026-03-10', 1500], ['Przegląd przed końcem gwarancji', '2027-01-15', 4000]],
+    [['2025-04-08', 140, 'Dokręcono śruby i wyregulowano przerzutkę.'], ['2026-03-06', 1230, 'Bez uwag. Wyczyszczono i nasmarowano napęd.']]);
+  await warranty('bic_ebike', '2025-06-01', '2027-06-01', [['Przegląd zerowy', '2025-07-01', 300], ['Przegląd roczny', '2026-06-15', 2000], ['Przegląd przed końcem gwarancji', '2027-05-15', 5000]],
+    [['2025-06-28', 210, 'Aktualizacja oprogramowania silnika.'], ['2026-06-11', 980, 'Diagnostyka bez kodów błędów.']]);
 
-export async function createDemoService(base: string, photos: DemoPhoto[], photoStorage?: PhotoStorage) {
-  const store = new MemoryStore(await buildDemoSnapshot(photos));
-  return createBikeService({ store, photos: photoStorage, resolveManifestUrl: demoManifestUrl(base) });
+  const line = (kind: 'PART' | 'LABOUR', componentId: string | null, name: string, unitPrice: number, reason = '', quantity = 1) => ({ kind, componentId, name, unitPrice, reason, quantity });
+  at('2026-09-02T09:00:00Z');
+  const lamp = await s.saveEstimate(tech, { id: null, bicycleId: 'bic_city', diagnosis: 'Tylna lampa nie świeci, przewód cały. Do wymiany.', validUntil: null, items: [line('PART', 'lights_rear', 'Lampa tylna na bagażnik', 6900, 'Uszkodzona elektronika lampy.'), line('LABOUR', 'lights_rear', 'Montaż lampy', 2000)] });
+  const sentLamp = await s.sendEstimate(tech, { id: lamp.id });
+  at('2026-09-02T11:30:00Z');
+  await s.decideEstimate(client, { id: lamp.id, revision: sentLamp.revision, accept: true, note: '' });
+  at('2026-09-02T16:00:00Z');
+  await s.completeEstimate(tech, { id: lamp.id });
+
+  at('2026-11-06T09:00:00Z');
+  const eb = await s.saveEstimate(tech, { id: null, bicycleId: 'bic_ebike', diagnosis: 'Łańcuch wydłużony o 0,75%, kaseta jeszcze w normie.', validUntil: null, items: [line('PART', 'chain', 'Łańcuch do e-bike', 18900, 'Przekroczona granica zużycia.'), line('LABOUR', 'chain', 'Wymiana łańcucha i regulacja', 6000)] });
+  const sentEb = await s.sendEstimate(tech, { id: eb.id });
+  await s.decideEstimate(PIOTR, { id: eb.id, revision: sentEb.revision, accept: true, note: 'Proszę o telefon przed odbiorem.' });
+
+  at('2026-12-16T10:15:00Z');
+  const mtb = await s.saveEstimate(tech, {
+    id: null, bicycleId: 'bic_mtb', diagnosis: 'Wózek tylnej przerzutki jest wygięty po uderzeniu. Kaseta ma zużyte środkowe koronki, przez co łańcuch przeskakuje pod obciążeniem.', validUntil: null,
+    items: [line('PART', 'rear_derailleur', 'Tylna przerzutka 12-rzędowa', 32900, 'Wygięty wózek, nie da się go bezpiecznie wyprostować.'), line('PART', 'cassette', 'Kaseta 10–51', 34900, 'Trzy środkowe koronki są zużyte.'), line('LABOUR', 'rear_derailleur', 'Prostowanie haka, montaż i regulacja napędu', 15000)],
+  });
+  await s.sendEstimate(tech, { id: mtb.id });
+  at('2026-12-16T10:20:00Z');
+  for (const note of ['Serwis dolnych goleni', 'Wymiana łożysk piasty', 'Duży serwis roweru miejskiego']) await s.changeLoyalty(tech, { bicycleId: 'bic_mtb', action: 'STAMP', note });
 }
 
+export const demoManifestUrl = (base: string) => (model3DId: string) => `${base}models/bicycles/${encodeURIComponent(model3DId)}/manifest.json`;
+
+/** Kompletna aplikacja w pamięci przeglądarki: reguły, logowanie i dane demonstracyjne. */
+export async function createDemoApp(base: string, photos: DemoPhoto[], photoStorage?: PhotoStorage) {
+  const store = new MemoryStore(await buildDemoSnapshot(photos));
+  return {
+    service: createBikeService({ store, photos: photoStorage, passwordIterations: DEMO_ITERATIONS, resolveManifestUrl: demoManifestUrl(base) }),
+    auth: createAuth({ store, iterations: DEMO_ITERATIONS }),
+  };
+}

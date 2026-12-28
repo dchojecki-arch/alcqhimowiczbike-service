@@ -1,18 +1,22 @@
-/** Serwer do pracy lokalnej. Bez DATABASE_URL uruchamia Postgresa w procesie i wczytuje dane demonstracyjne. */
+/** Serwer API. Bez DATABASE_URL uruchamia Postgresa w procesie i wczytuje dane demonstracyjne. */
 import { createServer } from 'node:http';
 import { mkdir } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
+import { createAuth } from '../src/backend/auth';
 import { createBikeService } from '../src/backend/bikeService';
 import { buildDemoSnapshot, demoManifestUrl } from '../src/data/demo';
 import { DEMO_PHOTOS } from '../src/app/demoPhotos';
 import { migrationSql, pgliteClient, postgresClient } from './clients';
-import { createDevAuth } from './devAuth';
+import { DEFAULT_SETTINGS } from '../src/domain/shop';
+import { activeChannels, runDeliveries } from './deliveries';
 import { createHandler } from './handler';
 import { diskPhotos } from './photoFiles';
+import { sendersFromEnv } from './senders';
 import { importSnapshot, PostgresStore, type SqlClient } from './postgresStore';
 
-if (process.env.NODE_ENV === 'production') throw new Error('Ten serwer ma logowanie bez hasła i służy tylko do pracy lokalnej. W produkcji podłącz Supabase Auth do createHandler.');
+const production = process.env.NODE_ENV === 'production';
+if (production && !process.env.DATABASE_URL) throw new Error('W produkcji ustaw DATABASE_URL. Baza w procesie zawiera dane i hasła demonstracyjne.');
 
 const dataDir = process.env.DATA_DIR ?? '.data';
 async function connect(): Promise<SqlClient> {
@@ -22,8 +26,8 @@ async function connect(): Promise<SqlClient> {
     return postgresClient(postgres(process.env.DATABASE_URL, { prepare: false, max: 10 }));
   }
   const { PGlite } = await import('@electric-sql/pglite');
-  await mkdir(dataDir, { recursive: true });
-  const db = await PGlite.create(process.env.DATA_DIR === ':memory:' ? undefined : `${dataDir}/pg`);
+  if (dataDir !== ':memory:') await mkdir(dataDir, { recursive: true });
+  const db = await PGlite.create(dataDir === ':memory:' ? undefined : `${dataDir}/pg-2`);
   const ready = await db.query("select 1 from information_schema.schemata where schema_name = 'bike_service'");
   const client = pgliteClient(db);
   if (!ready.rows.length) { await db.exec(await migrationSql()); await importSnapshot(new PostgresStore(client), await buildDemoSnapshot(DEMO_PHOTOS)); }
@@ -32,15 +36,24 @@ async function connect(): Promise<SqlClient> {
 
 const store = new PostgresStore(await connect());
 const photos = diskPhotos(`${dataDir === ':memory:' ? '.data' : dataDir}/photos`);
-const service = createBikeService({ store, photos, resolveManifestUrl: demoManifestUrl('/') });
-const auth = createDevAuth(store);
-const handle = createHandler({ service, authenticate: auth.authenticate, photos });
+const senders = sendersFromEnv(process.env, DEFAULT_SETTINGS.info.name);
+const service = createBikeService({ store, photos, channels: activeChannels(senders), resolveManifestUrl: demoManifestUrl('/') });
+const handle = createHandler({ service, auth: createAuth({ store }), secureCookies: production, photos });
+// Jeden przebieg naraz: kolejka SMS i e-mail co 30 sekund, przypomnienia o przeglądach co godzinę.
+let remindedAt = 0;
+(async function tick(): Promise<void> {
+  try {
+    if (Date.now() - remindedAt > 3_600_000) { await service.remindAllInspections(); remindedAt = Date.now(); }
+    await runDeliveries({ store, senders });
+  } catch (e) { console.error(e); }
+  setTimeout(() => void tick(), 30_000).unref();
+})();
 const port = Number(process.env.PORT ?? 8787);
 
 createServer((req, res) => void (async () => {
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : (Readable.toWeb(req) as ReadableStream);
   const request = new Request(`http://localhost:${port}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body, duplex: 'half' } as RequestInit);
-  const response = req.url === '/api/dev/login' ? await auth.login(request) : await handle(request);
+  const response = await handle(request);
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(Buffer.from(await response.arrayBuffer()));
 })().catch((e) => { console.error(e); if (!res.headersSent) res.writeHead(500); res.end(); })).listen(port, '127.0.0.1', () => console.log(`API: http://localhost:${port}/api`));

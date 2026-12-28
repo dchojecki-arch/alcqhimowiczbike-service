@@ -1,13 +1,14 @@
 import { HTTP_STATUS, ServiceError } from '../src/backend/errors';
 import type { BikeService } from '../src/backend/bikeService';
-import type { User } from '../src/domain/entities';
+import type { Auth } from '../src/backend/auth';
 import { ROUTES, type Route } from '../src/data/routes';
 
 export interface PhotoFiles { read(photoId: string, size: 'image' | 'thumbnail'): Promise<{ body: Uint8Array<ArrayBuffer>; type: string } | null> }
 export interface HandlerDeps {
   service: BikeService;
-  /** Zwraca użytkownika na podstawie zweryfikowanej sesji. Rola pochodzi z bazy, nigdy z żądania. */
-  authenticate(request: Request): Promise<User | null>;
+  auth: Auth;
+  /** W produkcji ciasteczko sesji działa wyłącznie przez HTTPS. */
+  secureCookies: boolean;
   photos: PhotoFiles;
   onError?(error: unknown): void;
 }
@@ -15,6 +16,9 @@ const MAX_BODY = 18 * 1024 * 1024;
 const HEADERS = { 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'referrer-policy': 'same-origin' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...HEADERS, 'content-type': 'application/json; charset=utf-8' } });
 const failure = (e: ServiceError) => json({ error: { code: e.code, message: e.message, fields: e.fields } }, HTTP_STATUS[e.code]);
+
+const COOKIE = 'bike_session';
+const sessionToken = (r: Request) => new RegExp(`(?:^|;\\s*)${COOKIE}=([0-9a-f]{64})(?:;|$)`).exec(r.headers.get('cookie') ?? '')?.[1] ?? null;
 
 const matchers = Object.values(ROUTES).map((route: Route) => ({ route, pattern: new RegExp(`^${route.path.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`) }));
 
@@ -34,12 +38,25 @@ async function readJson(request: Request): Promise<unknown> {
 }
 
 /** Serwer HTTP oparty na standardowych Request i Response. Działa w Node, w funkcjach Vercel i w Supabase Edge. */
-export function createHandler({ service, authenticate, photos, onError = console.error }: HandlerDeps) {
+export function createHandler({ service, auth, secureCookies, photos, onError = console.error }: HandlerDeps) {
+  const sessionCookie = (value: string, maxAge: number) => `${COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secureCookies ? '; Secure' : ''}`;
+  const signedOut = () => { const r = json({ ok: true }); r.headers.set('set-cookie', sessionCookie('', 0)); return r; };
   return async (request: Request): Promise<Response> => {
     try {
       const path = new URL(request.url).pathname.replace(/^\/api(?=\/)/, '');
-      const user = await authenticate(request);
+      const token = sessionToken(request);
+      if (path === '/shop' && request.method === 'GET') return json(await service.getPublicInfo());
+      if (path === '/auth/login' && request.method === 'POST') {
+        const s = await auth.login(await readJson(request));
+        const r = json({ ok: true });
+        r.headers.set('set-cookie', sessionCookie(s.token, Math.floor((Date.parse(s.expiresAt) - Date.now()) / 1000)));
+        return r;
+      }
+      if (path === '/auth/logout' && request.method === 'POST') { await readJson(request); await auth.logout(token); return signedOut(); }
+      const user = await auth.authenticate(token);
       if (!user) throw new ServiceError('UNAUTHENTICATED', 'Zaloguj się, aby zobaczyć dane.');
+
+      if (path === '/auth/password' && request.method === 'POST') { await auth.changePassword(user, await readJson(request)); return signedOut(); }
 
       const file = /^\/photos\/([\w-]+)\/(image|thumbnail)$/.exec(path);
       if (file && request.method === 'GET') {

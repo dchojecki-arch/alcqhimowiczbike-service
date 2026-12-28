@@ -3,6 +3,7 @@ import { COMPONENT_REGISTRY, GROUPS, type ComponentGroup } from '../domain/regis
 import { needsAction, STATUS_STYLES, statusSeverity, type ComponentStatus } from '../domain/status';
 import { useExplorer, useExplorerStore } from '../state/explorerStore';
 import { useExplorerData } from './context';
+import { AddPart } from './ComponentForm';
 import { Icon } from './Icon';
 import { StatusBadge } from './primitives';
 
@@ -13,7 +14,8 @@ const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, 
 export function PartsList({ onPick }: { onPick?: () => void }) {
   const store = useExplorerStore();
   const selectedId = useExplorer((s) => s.selectedId);
-  const { components } = useExplorerData();
+  const { components, can } = useExplorerData();
+  const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
@@ -56,8 +58,10 @@ export function PartsList({ onPick }: { onPick?: () => void }) {
             </section>
           );
         })}
+        {can('component:edit') && <button type="button" className="button button-wide add-part" onClick={() => setAdding(true)}><Icon name="plus" />Dodaj część</button>}
         {!shown.length && <p className="empty-line">{q ? `Brak części pasujących do „${query.trim()}”.` : filter === 'action' ? 'Żadna część nie wymaga działania.' : 'Nie ma otwartych zgłoszeń.'}</p>}
       </div>
+      {adding && <AddPart onClose={() => setAdding(false)} />}
     </div>
   );
 }

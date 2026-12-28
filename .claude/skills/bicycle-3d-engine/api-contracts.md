@@ -17,12 +17,15 @@ Kontrakt jest w `src/data/routes.ts`: metoda, ścieżka, schemat odpowiedzi i wy
 | `updateComponentStatus` | `POST /component-status` | `status:update` |
 | `uploadComponentPhoto` | `POST /photos` | `photo:upload` |
 
+Pozostałe operacje (kosztorysy, gwarancje, karta, powiadomienia, klienci, ustawienia) są w `src/backend/shopService.ts` i w tym samym `ROUTES`. Poza `ROUTES` działają tylko `GET /shop`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/password` i pliki zdjęć.
+
 Błąd: `{ "error": { "code", "message", "fields" } }`. Klucze `fields` to ścieżki pól formularza.
 
 ## Bezpieczeństwo
 
 - Każda metoda usługi sama sprawdza uprawnienie i dostęp do roweru. Cudzy rower daje `NOT_FOUND`.
-- Użytkownik i rola pochodzą z `authenticate`, nigdy z treści żądania. `server/devAuth.ts` służy tylko do pracy lokalnej.
+- Użytkownik i rola pochodzą z sesji (`src/backend/auth.ts`), nigdy z treści żądania. Baza przechowuje skróty haseł i tokenów, a hasło widać tylko raz, przy wydaniu.
+- Pięć nieudanych prób blokuje login na 15 minut. Komunikat nie zdradza, czy numer istnieje.
 - Zapis wymaga `application/json` i pochodzenia z tej samej strony.
 - Zdjęcia: kontrola sygnatury pliku, zapis poza katalogiem publicznym, odczyt przez `assertPhotoAccess`.
 - Baza: osobny schemat `bike_service`, RLS bez polityk, wyzwalacze blokujące zmianę historii i dziennika.
@@ -32,3 +35,10 @@ Błąd: `{ "error": { "code", "message", "fields" } }`. Klucze `fields` to ście
 Zapis wpisu obejmuje historię, status, zalecenia, zgłoszenia i przebieg w jednej transakcji `store.transaction`. Postgres używa izolacji SERIALIZABLE i powtarza zapis po konflikcie, więc funkcja przekazana do transakcji może wykonać się kilka razy.
 
 Kwoty są w groszach, daty usług w formacie `RRRR-MM-DD` bez strefy czasowej. Nowa implementacja `Store` musi przejść `server/service.test.ts`.
+
+## Reguły obsługi klienta
+
+- **Kosztorys:** szkic, wysłany, zaakceptowany lub odrzucony, zakończony. Decyduje klient. Wysłanego nie można zmienić bez wycofania.
+- **Karta:** progi są w ustawieniach serwisu. Pieczątkę daje robocizna albo części powyżej progu, najwyżej jedną za kosztorys. Liczy `earnsStamp`.
+- **Paszport:** nie zawiera danych klienta, cen ani numeru do logowania. Nie dodawaj ich.
+- **Powiadomienia:** `notify` zapisuje wiadomość w aplikacji. SMS i e-mail trafiają do kolejki tylko w kanale z dostawcą, a wysyła je `server/deliveries.ts` po transakcji. Nie pokazuj wiadomości jako wysłanej, zanim przyjmie ją dostawca.

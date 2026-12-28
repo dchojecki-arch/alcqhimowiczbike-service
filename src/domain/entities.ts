@@ -1,22 +1,23 @@
 import { z } from 'zod';
 import { componentStatusSchema, DIAGNOSIS_STATUSES } from './status';
 
-const id = z.string().min(1).max(80);
+export const id = z.string().min(1).max(80);
 /** Data kalendarzowa RRRR-MM-DD, bez strefy czasowej. */
 export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Podaj datę w formacie RRRR-MM-DD').refine((v) => {
   const d = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }, 'Taka data nie istnieje');
-const timestamp = z.string().datetime();
-const mileage = z.number().int('Podaj pełne kilometry').min(0, 'Przebieg nie może być ujemny').max(1_000_000);
+export const timestamp = z.string().datetime();
+export const mileage = z.number().int('Podaj pełne kilometry').min(0, 'Przebieg nie może być ujemny').max(1_000_000);
 /** Kwoty trzymamy w groszach, żeby uniknąć błędów zaokrągleń. */
-const money = z.number().int().min(0, 'Koszt nie może być ujemny').max(100_000_000);
+export const money = z.number().int().min(0, 'Koszt nie może być ujemny').max(100_000_000);
 
 export const ROLES = ['client', 'technician'] as const;
 export const roleSchema = z.enum(ROLES);
 export type Role = z.infer<typeof roleSchema>;
 
-export const PERMISSIONS = ['bike:read', 'issue:create', 'entry:create', 'entry:correct', 'status:update', 'photo:upload', 'recommendation:manage'] as const;
+export const PERMISSIONS = ['bike:read', 'issue:create', 'entry:create', 'entry:correct', 'status:update', 'photo:upload', 'recommendation:manage',
+  'estimate:write', 'estimate:decide', 'component:edit', 'shop:manage'] as const;
 export const permissionSchema = z.enum(PERMISSIONS);
 export type Permission = z.infer<typeof permissionSchema>;
 
@@ -26,7 +27,8 @@ export type User = z.infer<typeof userSchema>;
 export const sessionSchema = z.object({ user: userSchema, permissions: z.array(permissionSchema) });
 export type Session = z.infer<typeof sessionSchema>;
 
-export const customerSchema = z.object({ id, name: z.string() });
+/** Kontakt jest dobrowolny. Bez niego klient dostaje powiadomienia tylko w aplikacji. */
+export const customerSchema = z.object({ id, name: z.string(), phone: z.string().nullable(), email: z.string().nullable() });
 export type Customer = z.infer<typeof customerSchema>;
 
 export const BICYCLE_TYPES = ['mountain-bike', 'road-bike', 'gravel-bike', 'city-bike', 'ebike'] as const;
@@ -37,7 +39,10 @@ export const BICYCLE_TYPE_LABELS: Record<BicycleType, string> = {
 };
 
 export const bicycleSchema = z.object({
-  id, customerId: id, brand: z.string(), model: z.string(), type: bicycleTypeSchema,
+  id, customerId: id,
+  /** Numer wydany przez serwis. Klient loguje się nim do aplikacji, więc nie trafia do paszportu dla kupującego. */
+  number: z.string(),
+  brand: z.string(), model: z.string(), type: bicycleTypeSchema,
   serialNumber: z.string().nullable(), frameNumber: z.string().nullable(),
   year: z.number().int().nullable(), mileage, model3DId: id.nullable(),
 });

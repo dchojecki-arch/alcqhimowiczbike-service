@@ -2,6 +2,26 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { open, pick, technician } from './helpers';
 
+test('ekrany klienta i serwisanta spełniają automatyczne kryteria WCAG 2.1 AA', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const check = async (where: string) => {
+    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    expect.soft(r.violations.map((v) => `${where}: ${v.id} ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`)).toEqual([]);
+    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${where}: przewijanie w bok`).toBeLessThanOrEqual(0);
+  };
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: 'Usługi serwisu' })).toBeVisible();
+  await check('logowanie');
+  await open(page, `${technician}#kosztorysy`, false);
+  const go = (name: string) => page.getByRole('navigation', { name: 'Widoki' }).getByRole('button', { name }).click();
+  await page.getByRole('button', { name: 'Nowy kosztorys' }).click();
+  await check('kosztorys');
+  await go('Paszport'); await page.getByRole('button', { name: 'Dodaj gwarancję' }).click(); await check('paszport');
+  await go('Karta'); await expect(page.locator('.stamps')).toBeVisible(); await check('karta');
+  await go('Klienci'); await page.getByRole('button', { name: 'Dodaj rower' }).click(); await check('klienci');
+  await go('Serwis'); await expect(page.getByLabel('Nazwa serwisu')).toBeVisible(); await check('ustawienia');
+});
+
 test('widoki spełniają automatyczne kryteria WCAG 2.1 AA', async ({ page }) => {
   // Animacje chwilowo obniżają krycie, więc kontrast mierzymy bez nich.
   await page.emulateMedia({ reducedMotion: 'reduce' });

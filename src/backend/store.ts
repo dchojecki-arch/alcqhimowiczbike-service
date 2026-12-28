@@ -1,15 +1,18 @@
 import type {
   AuditRecord, Bicycle, BicycleComponent, ComponentIssue, ComponentPhoto, ComponentRecommendation, Customer, ServiceHistoryEntry, ServiceOrder, User,
 } from '../domain/entities';
+import type { Credential, Delivery, Estimate, LoginAttempt, LoyaltyEvent, Notification, SessionRow, SettingsRow, Warranty, WarrantyInspection } from '../domain/shop';
 
 export interface Tables {
   users: User; customers: Customer; bicycles: Bicycle; components: BicycleComponent; orders: ServiceOrder;
   history: ServiceHistoryEntry; photos: ComponentPhoto; recommendations: ComponentRecommendation; issues: ComponentIssue; audit: AuditRecord;
+  estimates: Estimate; warranties: Warranty; inspections: WarrantyInspection; loyaltyEvents: LoyaltyEvent; notifications: Notification; deliveries: Delivery; settings: SettingsRow;
+  credentials: Credential; sessions: SessionRow; loginAttempts: LoginAttempt;
 }
 export type TableName = keyof Tables;
 
 /** Tabele, w których wierszy nie wolno zmieniać ani usuwać. */
-const APPEND_ONLY: ReadonlySet<TableName> = new Set(['history', 'audit']);
+const APPEND_ONLY: ReadonlySet<TableName> = new Set(['history', 'audit', 'loyaltyEvents']);
 
 /**
  * Port do bazy danych. Backend zna tylko ten interfejs, więc bazę (Postgres, Supabase, Base44)
@@ -24,7 +27,7 @@ export interface Store {
 }
 
 export type Snapshot = { [T in TableName]: Tables[T][] };
-export const emptySnapshot = (): Snapshot => ({ users: [], customers: [], bicycles: [], components: [], orders: [], history: [], photos: [], recommendations: [], issues: [], audit: [] });
+export const emptySnapshot = (): Snapshot => ({ users: [], customers: [], bicycles: [], components: [], orders: [], history: [], photos: [], recommendations: [], issues: [], audit: [], estimates: [], warranties: [], inspections: [], loyaltyEvents: [], notifications: [], deliveries: [], settings: [], credentials: [], sessions: [], loginAttempts: [] });
 
 type AnyRow = { id: string } & Record<string, unknown>;
 

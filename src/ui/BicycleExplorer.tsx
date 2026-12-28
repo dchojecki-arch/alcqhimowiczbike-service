@@ -37,6 +37,10 @@ export interface BicycleExplorerProps {
   saveFile?: SaveFile;
   /** Oznacza dokumenty i interfejs jako demonstracyjne. */
   demo?: boolean;
+  /** Część zaznaczona na starcie, na przykład z kosztorysu. */
+  initialComponentId?: string;
+  /** Wywoływane po każdym zapisie w eksploratorze. */
+  onChange?: () => void;
 }
 
 export const downloadFile: SaveFile = async (name, blob) => {
@@ -50,12 +54,12 @@ export const downloadFile: SaveFile = async (name, blob) => {
 
 /** Kompletny eksplorator jednego roweru. Panel klienta i serwisanta różnią się wyłącznie uprawnieniami z sesji. */
 export function BicycleExplorer(props: BicycleExplorerProps) {
-  const { repository, session, bicycleId } = props;
+  const { repository, session, bicycleId, onChange } = props;
   const [version, setVersion] = useState(0);
   const bikes = useQuery(`bikes/${session.user.id}`, () => repository.listBicycles(), version);
   const parts = useQuery(`parts/${session.user.id}/${bicycleId}`, () => repository.getBicycleComponents(bicycleId), version);
   const overview = bikes.data?.find((b) => b.bicycle.id === bicycleId);
-  const refresh = useCallback(() => setVersion((v) => v + 1), []);
+  const refresh = useCallback(() => { setVersion((v) => v + 1); onChange?.(); }, [onChange]);
   const failed = [bikes, parts].find((q) => q.state === 'error' && q.data === null);
 
   if (failed?.error) return <div className="explorer-message"><ErrorNote error={failed.error} onRetry={() => { bikes.retry(); parts.retry(); }} /></div>;
@@ -64,11 +68,13 @@ export function BicycleExplorer(props: BicycleExplorerProps) {
   return <Loaded key={`${session.user.id}/${bicycleId}`} {...props} overview={overview} parts={parts.data} version={version} refresh={refresh} />;
 }
 
-function Loaded({ repository, session, overview, parts, version, refresh, saveFile = downloadFile, demo = false }: BicycleExplorerProps & { overview: BicycleOverview; parts: ComponentSummary[]; version: number; refresh: () => void }) {
+function Loaded({ repository, session, overview, parts, version, refresh, saveFile = downloadFile, demo = false, initialComponentId }: BicycleExplorerProps & { overview: BicycleOverview; parts: ComponentSummary[]; version: number; refresh: () => void }) {
   const [webgl] = useState(probeWebGL);
   const [store] = useState(() => {
     const hints = navigator as Navigator & { deviceMemory?: number };
-    return createExplorerStore({ renderer: webgl.ok ? '3d' : '2d', tier: initialTier({ cores: hints.hardwareConcurrency || 4, memory: hints.deviceMemory ?? null, coarsePointer: matchMedia('(pointer: coarse)').matches, renderer: webgl.renderer }) });
+    const created = createExplorerStore({ renderer: webgl.ok ? '3d' : '2d', tier: initialTier({ cores: hints.hardwareConcurrency || 4, memory: hints.deviceMemory ?? null, coarsePointer: matchMedia('(pointer: coarse)').matches, renderer: webgl.renderer }) });
+    if (initialComponentId && parts.some((p) => p.component.componentRegistryId === initialComponentId)) created.getState().select(initialComponentId);
+    return created;
   });
   const [manifest, setManifest] = useState<ModelManifest | null>(null);
   const [model, setModel] = useState<BikeModel | null>(null);

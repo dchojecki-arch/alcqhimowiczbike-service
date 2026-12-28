@@ -3,6 +3,7 @@ import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import regularUrl from '../assets/InstrumentSans_400Regular.ttf?url';
 import boldUrl from '../assets/InstrumentSans_600SemiBold.ttf?url';
 import { BICYCLE_TYPE_LABELS, SERVICE_TYPE_LABELS, type BicycleOverview, type HistoryItem, type ServiceBook } from '../domain/entities';
+import type { Passport } from '../domain/shop';
 import { requireRegistryEntry } from '../domain/registry';
 import { STATUS_STYLES } from '../domain/status';
 import { formatDate, formatKm, formatMoney } from './format';
@@ -120,4 +121,43 @@ export async function buildEntryPdf(overview: BicycleOverview, e: HistoryItem, f
   w.facts([['Rower', `${overview.bicycle.brand} ${overview.bicycle.model}`], ['Właściciel', overview.customerName], ['Numer seryjny', overview.bicycle.serialNumber ?? 'Brak danych']]);
   entry(w, e);
   return w.save('Bike Service OS');
+}
+
+/** Paszport dla kupującego. Dane w `Passport` nie zawierają właściciela, kosztów ani numeru do logowania. */
+export async function buildPassportPdf(p: Passport, demo = false, fonts?: PdfFonts): Promise<Blob> {
+  const b = p.bicycle, name = (id: string) => requireRegistryEntry(id).displayName;
+  const w = await create(`Paszport roweru: ${b.brand} ${b.model}`, fonts);
+  if (demo) w.text(DEMO, { color: BLUE, bold: true });
+  w.text('Paszport roweru', { size: 26, bold: true, gap: 2 });
+  w.text(`${b.brand} ${b.model}`, { size: 15, gap: 12 });
+  w.facts([['Typ', BICYCLE_TYPE_LABELS[b.type]], ['Rok', b.year ? String(b.year) : 'Brak danych'], ['Numer seryjny', b.serialNumber ?? 'Brak danych'], ['Numer ramy', b.frameNumber ?? 'Brak danych'], ['Przebieg', formatKm(b.mileage)], ['Wpisy serwisowe', String(p.entries.length)], ...(p.shopName ? [['Prowadzi serwis', p.shopName] as [string, string]] : []), ['Stan na dzień', formatDate(p.generatedAt)]]);
+
+  w.heading('Gwarancja i przeglądy');
+  if (!p.warranties.length) w.text('Brak zapisanej gwarancji.');
+  for (const g of p.warranties) {
+    w.keep(70);
+    w.text([g.title, g.provider].filter(Boolean).join(', '), { size: 11, bold: true, gap: 1 });
+    w.text(`${formatDate(g.startsAt)} do ${formatDate(g.endsAt)}. ${g.endsAt < p.generatedAt.slice(0, 10) ? 'Wygasła' : 'Aktywna'}.`, { gap: 2 });
+    if (g.terms) w.text(g.terms, { size: 9, color: MUTED, gap: 5 });
+    w.facts(g.inspections.map((i): [string, string] => [i.name, i.doneAt ? `Wykonany ${formatDate(i.doneAt)}, ${formatKm(i.doneMileage)}${i.note ? `. ${i.note}` : ''}` : `Termin ${formatDate(i.dueDate)}${i.dueMileage !== null ? ` lub ${formatKm(i.dueMileage)}` : ''}`]));
+  }
+
+  w.heading('Stan części');
+  if (p.components.length) w.facts(p.components.map((c): [string, string] => [name(c.componentId), [c.status !== 'UNKNOWN' && STATUS_STYLES[c.status].label, [c.manufacturer, c.model].filter(Boolean).join(' ')].filter(Boolean).join(', ')]));
+  else w.text('Brak zapisanych danych.');
+
+  if (p.recommendations.length) { w.heading('Zalecenia'); w.facts(p.recommendations.map((r): [string, string] => [name(r.componentId), `${r.recommendation}${r.dueDate ? ` Termin: ${formatDate(r.dueDate)}.` : ''}`])); }
+
+  w.heading('Historia serwisowa');
+  if (!p.entries.length) w.text('Brak wpisów.');
+  for (const e of p.entries) {
+    w.rule(5); w.keep(56);
+    w.text(`${formatDate(e.date)}  ${name(e.componentId)}`, { size: 11, bold: true, gap: 1 });
+    w.text(`${SERVICE_TYPE_LABELS[e.serviceType]}. ${e.description}`, { gap: 1 });
+    for (const r of e.replacedParts) w.text(`Wymieniona część: ${[r.name, r.manufacturer, r.model, r.catalogNumber].filter(Boolean).join(', ')}`, { gap: 1 });
+    w.text(`${formatKm(e.mileage)}. Stan po usłudze: ${STATUS_STYLES[e.statusAfter].label.toLowerCase()}`, { size: 9, color: MUTED, gap: 3 });
+  }
+  w.rule();
+  w.text('Dokument nie zawiera danych właściciela ani kosztów napraw. Przed zakupem porównaj numer ramy z numerem na rowerze.', { size: 9, color: MUTED });
+  return w.save(`${p.shopName || 'Bike Service OS'}${demo ? `. ${DEMO}` : ''}`);
 }

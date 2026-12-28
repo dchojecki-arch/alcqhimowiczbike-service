@@ -1,17 +1,30 @@
-import { useEffect, useMemo, useState } from 'react';
-import { createDemoService, DEMO_USERS } from '../data/demo';
-import { createHttpRepository, createLocalRepository } from '../data/repositories';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { ServiceError } from '../backend/errors';
 import type { BikeRepository } from '../data/repository';
 import { useQuery } from '../data/query';
-import type { BikeService } from '../backend/bikeService';
+import type { Permission } from '../domain/entities';
 import { BicycleExplorer, downloadFile } from '../ui/BicycleExplorer';
-import type { SaveFile } from '../ui/context';
-import { ErrorNote } from '../ui/primitives';
-import { DEMO_PHOTOS } from './demoPhotos';
+import type { Notify, SaveFile } from '../ui/context';
+import { Icon, type IconName } from '../ui/Icon';
+import { ErrorNote, Skeleton } from '../ui/primitives';
+import { AccountMenu } from './Account';
+import { demoBackend, httpBackend, type AppBackend } from './backend';
+import { AppContext, VIEWS, type AppData, type View } from './context';
+import { Landing } from './Landing';
+import { Bell } from './Notifications';
 
-type Role = keyof typeof DEMO_USERS;
+const pages = {
+  estimates: lazy(() => import('./pages/Estimates').then((m) => ({ default: m.EstimatesPage }))),
+  passport: lazy(() => import('./pages/Passport').then((m) => ({ default: m.PassportPage }))),
+  loyalty: lazy(() => import('./pages/Loyalty').then((m) => ({ default: m.LoyaltyPage }))),
+  clients: lazy(() => import('./pages/Clients').then((m) => ({ default: m.ClientsPage }))),
+  shop: lazy(() => import('./pages/Shop').then((m) => ({ default: m.ShopPage }))),
+};
+const NAV: [View, string, IconName, Permission?][] = [
+  ['bike', 'Rower', 'bike'], ['estimates', 'Kosztorysy', 'bill'], ['passport', 'Paszport', 'passport'], ['loyalty', 'Karta', 'card'], ['clients', 'Klienci', 'users', 'shop:manage'], ['shop', 'Serwis', 'gear', 'shop:manage'],
+];
+
 interface ArtifactRuntime { use(name: 'downloads'): Promise<{ save(file: { filename: string; data: Blob }): Promise<unknown> }> }
-
 /** Podgląd w claude.ai blokuje zwykłe pobieranie, więc korzysta z własnej funkcji zapisu. */
 const saveFile: SaveFile = async (filename, blob) => {
   const host = (globalThis as { claude?: ArtifactRuntime }).claude;
@@ -20,52 +33,77 @@ const saveFile: SaveFile = async (filename, blob) => {
 };
 
 const HTTP = import.meta.env.VITE_DATA_MODE === 'http';
+const query = new URLSearchParams(location.search);
 
-export function App() { return HTTP ? <HttpApp /> : <DemoApp />; }
-
-/** Wersja demonstracyjna: prawdziwe reguły serwisu działają w pamięci przeglądarki. Odświeżenie strony przywraca dane. */
-function DemoApp() {
-  const [service, setService] = useState<BikeService | null>(null);
-  const [role, setRole] = useState<Role>(new URLSearchParams(location.search).get('rola') === 'serwisant' ? 'technician' : 'client');
-  useEffect(() => { void createDemoService('./', DEMO_PHOTOS).then(setService); }, []);
-  const repository = useMemo(() => service && createLocalRepository(service, DEMO_USERS[role]), [service, role]);
-  if (!repository) return null;
-  return (
-    <Shell key={role} repository={repository} demo>
-      <div className="segmented role" role="group" aria-label="Panel">{([['client', 'Klient'], ['technician', 'Serwisant']] as const).map(([r, label]) => <button key={r} type="button" aria-pressed={role === r} onClick={() => setRole(r)}>{label}</button>)}</div>
-    </Shell>
-  );
+export function App() {
+  const [backend, setBackend] = useState<AppBackend | null>(null);
+  useEffect(() => { if (HTTP) setBackend(httpBackend(import.meta.env.VITE_API_URL || '/api')); else void demoBackend(query.get('rola')).then(setBackend); }, []);
+  return backend && <Entry backend={backend} />;
 }
 
-const httpRepository = createHttpRepository(import.meta.env.VITE_API_URL || '/api');
-function HttpApp() {
-  const [login, setLogin] = useState(0);
-  const session = useQuery(`login/${login}`, () => httpRepository.getSession());
-  async function enter(userId: string) { await fetch('/api/dev/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId }) }); setLogin((n) => n + 1); }
-  // Wybór konta istnieje tylko w wersji deweloperskiej. Kompilacja produkcyjna usuwa ten kod.
-  const accounts = import.meta.env.DEV && <div className="segmented role" role="group" aria-label="Konto testowe">{Object.values(DEMO_USERS).map((u) => <button key={u.id} type="button" aria-pressed={session.data?.user.id === u.id} onClick={() => void enter(u.id)}>{u.name}</button>)}</div>;
-  return <Shell key={session.data?.user.id ?? login} repository={httpRepository} demo={false}>{accounts || undefined}</Shell>;
+function Entry({ backend }: { backend: AppBackend }) {
+  const [round, setRound] = useState(0);
+  const again = useCallback(() => setRound((n) => n + 1), []);
+  const connection = useQuery(`connect/${round}`, async () => ({ repository: await backend.connect() }));
+  if (connection.state === 'error') return <div className="explorer-message"><ErrorNote error={connection.error} onRetry={connection.retry} /></div>;
+  if (!connection.data) return null;
+  return connection.data.repository ? <Shell key={round} backend={backend} repository={connection.data.repository} onAgain={again} /> : <Landing backend={backend} onEnter={again} />;
 }
 
-function Shell({ repository, demo, children }: { repository: BikeRepository; demo: boolean; children?: React.ReactNode }) {
+const viewFromHash = (): View => (Object.keys(VIEWS) as View[]).find((v) => `#${VIEWS[v]}` === location.hash) ?? 'bike';
+
+function Shell({ backend, repository, onAgain }: { backend: AppBackend; repository: BikeRepository; onAgain: () => void }) {
+  const [version, setVersion] = useState(0);
+  const refresh = useCallback(() => setVersion((v) => v + 1), []);
   const session = useQuery('session', () => repository.getSession());
-  const bikes = useQuery(session.data && 'bikes', () => repository.listBicycles());
-  const [picked, setPicked] = useState<string | null>(() => new URLSearchParams(location.search).get('rower'));
+  const bikes = useQuery(session.data && 'bikes', () => repository.listBicycles(), version);
+  const notices = useQuery(session.data && 'notices', () => repository.listNotifications(), version);
+  const [picked, setPicked] = useState<string | null>(() => query.get('rower'));
+  const [view, setView] = useState(viewFromHash);
+  const [part, setPart] = useState<string | undefined>();
+  const [toast, setToast] = useState<{ text: string; tone: 'info' | 'error'; n: number } | null>(null);
+  const notify = useCallback<Notify>((text, tone = 'info') => setToast((t) => ({ text, tone, n: (t?.n ?? 0) + 1 })), []);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.tone === 'error' ? 9000 : 4500); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => { const f = () => setView(viewFromHash()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  // Klient widzi nowy kosztorys bez odświeżania strony, a wygasła sesja wraca do logowania.
+  useEffect(() => { const t = setInterval(() => { if (document.visibilityState === 'visible') notices.retry(); }, 60_000); return () => clearInterval(t); });
+  const expired = [session, bikes, notices].some((q) => q.error instanceof ServiceError && q.error.code === 'UNAUTHENTICATED');
+  useEffect(() => { if (expired) onAgain(); }, [expired, onAgain]);
+
+  const go = useCallback((v: View) => { setView(v); if (viewFromHash() !== v) location.hash = VIEWS[v]; }, []);
+  const open = useCallback<AppData['open']>((v, o) => { if (o?.bicycleId) setPicked(o.bicycleId); setPart(o?.componentId); go(v); }, [go]);
   const current = bikes.data?.find((b) => b.bicycle.id === picked) ?? bikes.data?.[0];
+  const s = session.data;
+  const app = useMemo((): AppData | null => s && current ? { repository, session: s, overview: current, demo: Boolean(backend.demo), can: (p) => s.permissions.includes(p), version, refresh, notify, saveFile, open } : null, [s, current, repository, backend, version, refresh, notify, open]);
+  const items = NAV.filter(([, , , p]) => !p || s?.permissions.includes(p));
+  const shown = items.some(([v]) => v === view) ? view : 'bike';
+  const Page = shown === 'bike' ? null : pages[shown];
+  const waiting = notices.data?.filter((n) => !n.readAt && n.view === 'estimates').length ?? 0;
   const failed = session.state === 'error' ? session : bikes.state === 'error' ? bikes : null;
-  return (
+  const leave = useCallback(() => { history.replaceState(null, '', location.pathname); onAgain(); }, [onAgain]);
+  async function swap(role: 'client' | 'technician') { const d = backend.demo![role]; await backend.account.login(d.login, d.password); onAgain(); }
+
+  const body = (
     <div className="app">
       <header className="topbar">
         <h1>Bike Service OS</h1>
-        {current && <label className="bike-picker"><span className="sr-only">Rower</span><select id="bike" value={current.bicycle.id} onChange={(e) => setPicked(e.target.value)}>{bikes.data!.map(({ bicycle: b, customerName }) => <option key={b.id} value={b.id}>{b.brand} {b.model}{session.data?.user.role === 'technician' ? `, ${customerName}` : ''}</option>)}</select></label>}
-        {demo && <p className="demo-badge" title="Osoby, rowery i wpisy są zmyślone. Model 3D jest poglądowy i nie przedstawia żadnej marki.">Dane demonstracyjne</p>}
-        <div className="topbar-end">{children ?? <span className="muted">{session.data?.user.name}</span>}</div>
+        {current && <label className="bike-picker"><span className="sr-only">Rower</span><select id="bike" value={current.bicycle.id} onChange={(e) => { setPart(undefined); setPicked(e.target.value); }}>{bikes.data!.map(({ bicycle: b, customerName }) => <option key={b.id} value={b.id}>{b.brand} {b.model}{s?.user.role === 'technician' ? `, ${customerName}` : ''}</option>)}</select></label>}
+        {backend.demo && <p className="demo-badge" title="Osoby, rowery i wpisy są zmyślone. Model 3D jest poglądowy i nie przedstawia żadnej marki.">Dane demonstracyjne</p>}
+        <div className="topbar-end">
+          {backend.demo && s && <div className="segmented role" role="group" aria-label="Panel">{([['client', 'Klient'], ['technician', 'Serwisant']] as const).map(([r, label]) => <button key={r} type="button" aria-pressed={s.user.role === r} onClick={() => { if (s.user.role !== r) void swap(r); }}>{label}</button>)}</div>}
+          {app && <Bell list={notices.data ?? []} />}
+          {s && <AccountMenu user={s.user} account={backend.account} notify={notify} onLeave={leave} />}
+        </div>
       </header>
+      {current && <nav className="views" aria-label="Widoki">{items.map(([v, label, icon]) => <button key={v} type="button" aria-current={v === shown ? 'page' : undefined} onClick={() => { setPart(undefined); go(v); }}><Icon name={icon} /><span>{label}</span>{v === 'estimates' && waiting > 0 && <span className="badge"><span className="sr-only">Nowe: </span>{waiting}</span>}</button>)}</nav>}
       <main>
-        {failed?.error && <div className="explorer-message"><ErrorNote error={failed.error} onRetry={failed.retry} /></div>}
+        {failed?.error && !expired && <div className="explorer-message"><ErrorNote error={failed.error} onRetry={failed.retry} /></div>}
         {bikes.data?.length === 0 && <div className="explorer-message"><div className="note"><p className="note-title">Nie masz jeszcze rowerów</p><p>Serwis doda rower przy pierwszej wizycie.</p></div></div>}
-        {session.data && current && <BicycleExplorer repository={repository} session={session.data} bicycleId={current.bicycle.id} saveFile={saveFile} demo={demo} />}
+        {app && !Page && <BicycleExplorer key={`${app.overview.bicycle.id}/${part ?? ''}`} repository={repository} session={app.session} bicycleId={app.overview.bicycle.id} saveFile={saveFile} demo={app.demo} initialComponentId={part} onChange={refresh} />}
+        {app && Page && <Suspense fallback={<div className="page"><div className="page-inner"><Skeleton lines={6} /></div></div>}><Page key={shown === 'clients' || shown === 'shop' ? shown : `${shown}/${app.overview.bicycle.id}`} /></Suspense>}
+        <div className="toast-region" role="status" aria-live="polite">{toast && <div key={toast.n} className="toast glass" data-tone={toast.tone}>{toast.text}<button type="button" className="icon-button" aria-label="Zamknij komunikat" onClick={() => setToast(null)}><Icon name="close" size={16} /></button></div>}</div>
       </main>
     </div>
   );
+  return <AppContext value={app}>{body}</AppContext>;
 }

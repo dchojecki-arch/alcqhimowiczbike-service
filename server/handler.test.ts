@@ -2,11 +2,12 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAuth } from '../src/backend/auth';
 import { createBikeService } from '../src/backend/bikeService';
 import type { Store } from '../src/backend/store';
-import { createHttpRepository } from '../src/data/repositories';
+import { DEMO_LOGINS } from '../src/data/demo';
+import { createHttpAccount, createHttpRepository } from '../src/data/repositories';
 import { entry, memoryStore, NOW, PNG } from '../src/test/fixtures';
-import { createDevAuth } from './devAuth';
 import { createHandler } from './handler';
 import { diskPhotos } from './photoFiles';
 
@@ -17,14 +18,11 @@ const onError = vi.fn();
 beforeEach(async () => {
   store = await memoryStore();
   const photos = diskPhotos(await mkdtemp(join(tmpdir(), 'photos-')));
-  const auth = createDevAuth(store);
-  handle = createHandler({ service: createBikeService({ store, photos, now: () => NOW, resolveManifestUrl: () => null }), photos, authenticate: auth.authenticate, onError });
+  handle = createHandler({ service: createBikeService({ store, photos, now: () => NOW, resolveManifestUrl: () => null }), photos, auth: createAuth({ store, now: () => NOW }), secureCookies: true, onError });
   cookies = {};
-  for (const id of ['usr_tech', 'usr_client']) {
-    const r = await auth.login(new Request('http://x/api/dev/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId: id }) }));
-    cookies[id] = r.headers.get('set-cookie')!.split(';')[0]!;
-  }
+  for (const [id, login] of [['usr_tech', DEMO_LOGINS.technician], ['usr_client', DEMO_LOGINS.client]] as const) cookies[id] = (await signIn(login)).headers.get('set-cookie')!.split(';')[0]!;
 });
+const signIn = (body: unknown) => handle(new Request('http://x/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
 const repo = (user: string) => createHttpRepository('http://x/api', (url, init) => handle(new Request(url as string, { ...init, headers: { ...(init?.headers as Record<string, string>), cookie: cookies[user]! } })));
 const raw = (path: string, init: RequestInit = {}, user = 'usr_tech') => handle(new Request(`http://x/api${path}`, { ...init, headers: { cookie: cookies[user] ?? '', ...(init.headers as Record<string, string>) } }));
 
@@ -41,7 +39,7 @@ describe('serwer HTTP', () => {
   });
   it('bez sesji i z podrobionym ciasteczkiem odpowiada 401', async () => {
     expect((await raw('/bicycles', {}, 'brak')).status).toBe(401);
-    expect((await raw('/bicycles', { headers: { cookie: cookies.usr_client!.replace('usr_client', 'usr_tech') } })).status).toBe(401);
+    expect((await raw('/bicycles', { headers: { cookie: `bike_session=${'0'.repeat(64)}` } })).status).toBe(401);
   });
   it('przekazuje kod błędu i pola do interfejsu', async () => {
     await expect(repo('usr_client').createComponentServiceEntry(entry())).rejects.toMatchObject({ code: 'FORBIDDEN' });
@@ -63,5 +61,21 @@ describe('serwer HTTP', () => {
   });
   it('zgłasza czytelny błąd przy braku sieci', async () => {
     await expect(createHttpRepository('/api', () => Promise.reject(new TypeError('x'))).listBicycles()).rejects.toMatchObject({ code: 'UNAVAILABLE', message: expect.stringContaining('Brak połączenia') });
+  });
+
+  it('ekran przed logowaniem nie wymaga konta i nie zdradza ustawień wewnętrznych', async () => {
+    const r = await raw('/shop', {}, 'brak');
+    expect(r.status).toBe(200);
+    expect(Object.keys(await r.json() as object)).not.toContain('loyalty');
+    expect((await raw('/settings', {}, 'brak')).status).toBe(401);
+  });
+  it('ciasteczko sesji jest niedostępne dla skryptów, a wylogowanie unieważnia je na serwerze', async () => {
+    expect((await signIn(DEMO_LOGINS.client)).headers.get('set-cookie')).toMatch(/HttpOnly; SameSite=Strict; Path=\/; Max-Age=\d+; Secure/);
+    expect((await raw('/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }, 'usr_client')).status).toBe(200);
+    expect((await raw('/bicycles', {}, 'usr_client')).status).toBe(401);
+  });
+  it('błędne hasło daje komunikat w formularzu, a hasło nie wraca w odpowiedzi', async () => {
+    const account = createHttpAccount('http://x/api', (url, init) => handle(new Request(url as string, init)));
+    await expect(account.login('BK-DEMO-0001', 'zle-haslo')).rejects.toMatchObject({ code: 'UNAUTHENTICATED', message: 'Numer lub hasło się nie zgadza.' });
   });
 });

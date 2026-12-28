@@ -5,7 +5,7 @@ test('bez WebGL działa schemat i komplet funkcji', async ({ page }) => {
   await page.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, t: string, ...a: unknown[]) { return /webgl/.test(t) ? null : (get as (...x: unknown[]) => unknown).call(this, t, ...a); } as never; });
   const chunks: string[] = [];
   page.on('request', (r) => chunks.push(r.url()));
-  await page.goto('/');
+  await page.goto('/?rola=klient');
   await expect(page.locator('.schematic')).toBeVisible();
   expect(chunks.some((u) => /BicycleCanvas|\.glb/.test(u))).toBe(false);
   await page.locator('[data-shape=down_tube]').first().click();
@@ -15,7 +15,7 @@ test('bez WebGL działa schemat i komplet funkcji', async ({ page }) => {
 
 test('błąd pobrania modelu można ponowić bez utraty danych', async ({ page }) => {
   await page.route('**/*.glb', (r) => r.abort());
-  await page.goto('/');
+  await page.goto('/?rola=klient');
   await expect(page.getByText('Nie udało się wczytać modelu 3D')).toBeVisible();
   await pick(page, 'chain', 'Łańcuch');
   await page.unroute('**/*.glb');

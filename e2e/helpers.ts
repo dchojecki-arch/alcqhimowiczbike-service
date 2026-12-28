@@ -2,10 +2,11 @@ import { expect, type Page } from '@playwright/test';
 
 export const stage = (p: Page) => p.locator('.stage');
 export const layout = (p: Page) => p.locator('.explorer').getAttribute('data-layout');
-export async function open(p: Page, query = '') {
+export async function open(p: Page, query = '?rola=klient', explorer = true) {
   const errors: string[] = [];
   p.on('pageerror', (e) => errors.push(e.message));
   await p.goto(`/${query}`);
+  if (!explorer) { await expect(p.getByRole('navigation', { name: 'Widoki' })).toBeVisible({ timeout: 45_000 }); return errors; }
   await expect(stage(p)).toHaveAttribute('data-model', /ready|missing|error/, { timeout: 45_000 });
   return errors;
 }

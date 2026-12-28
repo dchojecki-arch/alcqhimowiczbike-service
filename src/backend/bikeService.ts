@@ -1,13 +1,15 @@
-import type { z } from 'zod';
 import {
   correctEntryInput, createEntryInput, PHOTO_MAX_BYTES, reportIssueInput, updateStatusInput, uploadPhotoInput,
-  type Bicycle, type BicycleComponent, type BicycleModel, type BicycleOverview, type ComponentDetails, type ComponentIssue, type ComponentPhoto,
-  type ComponentRecommendation, type ComponentSummary, type HistoryItem, type Permission, type ServiceBook, type ServiceHistoryEntry, type ServiceOrder, type Session, type User,
+  type BicycleComponent, type BicycleModel, type BicycleOverview, type ComponentDetails, type ComponentIssue, type ComponentPhoto,
+  type ComponentRecommendation, type ComponentSummary, type HistoryItem, type ServiceBook, type ServiceHistoryEntry, type ServiceOrder, type Session, type User,
 } from '../domain/entities';
 import { getRegistryEntry, leafIds, requireRegistryEntry } from '../domain/registry';
+import type { Channels } from '../domain/shop';
 import { needsAction, worstStatus, type ComponentStatus } from '../domain/status';
 import { ServiceError } from './errors';
-import { canAccessBicycle, hasPermission, permissionsFor } from './permissions';
+import { createGuards, parse } from './guards';
+import { canAccessBicycle, permissionsFor } from './permissions';
+import { createShopService } from './shopService';
 import type { Store } from './store';
 
 export interface PhotoStorage {
@@ -21,6 +23,10 @@ export interface ServiceDeps {
   photos?: PhotoStorage;
   now?: () => Date;
   newId?: () => string;
+  /** Mniejsza liczba przyspiesza testy i dane demo. */
+  passwordIterations?: number;
+  /** Kanały poza aplikacją, które mają podłączonego dostawcę. */
+  channels?: Channels;
   /** Adres manifestu dla danego modelu 3D albo null, gdy model nie istnieje. */
   resolveManifestUrl: (model3DId: string) => string | null;
 }
@@ -52,14 +58,6 @@ export function addMonths(date: string, months: number): string {
   return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
 }
 
-function parse<S extends z.ZodType>(schema: S, input: unknown): z.infer<S> {
-  const r = schema.safeParse(input);
-  if (r.success) return r.data;
-  const fields: Record<string, string> = {};
-  for (const i of r.error.issues) fields[i.path.join('.')] ??= i.message;
-  throw new ServiceError('INVALID', 'Popraw zaznaczone pola.', fields);
-}
-
 const MAGIC: Record<string, (b: Uint8Array) => boolean> = {
   jpeg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
   png: (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47,
@@ -78,25 +76,15 @@ function assertImage(dataUrl: string, field: string) {
  * Reguły serwisowe i autoryzacja. Działa na serwerze (server/index.ts), a w wersji demonstracyjnej
  * w pamięci przeglądarki. Każda metoda sama sprawdza uprawnienia użytkownika.
  */
-export function createBikeService({ store, photos = inlinePhotoStorage, now = () => new Date(), newId = () => crypto.randomUUID(), resolveManifestUrl }: ServiceDeps) {
-  const requirePermission = (user: User, p: Permission) => {
-    if (!hasPermission(user, p)) throw new ServiceError('FORBIDDEN', 'Nie masz uprawnień do tej operacji.');
-  };
+export function createBikeService({ store, photos = inlinePhotoStorage, now = () => new Date(), newId = () => crypto.randomUUID(), passwordIterations, channels, resolveManifestUrl }: ServiceDeps) {
+  const guards = createGuards(store, now, newId, channels);
+  const { requirePermission, bicycleFor, audit, notify } = guards;
 
-  /** Cudzy rower daje ten sam błąd co nieistniejący, żeby nie ujawniać, że istnieje. */
-  async function bicycleFor(user: User, bicycleId: string, db: Store = store): Promise<Bicycle> {
-    requirePermission(user, 'bike:read');
-    const b = await db.get('bicycles', bicycleId);
-    if (!b || !canAccessBicycle(user, b)) throw new ServiceError('NOT_FOUND', 'Nie znaleziono roweru.');
-    return b;
-  }
   async function componentRow(bicycleId: string, componentId: string, db: Store = store): Promise<BicycleComponent> {
     const [row] = await db.find('components', { bicycleId, componentRegistryId: componentId });
     if (!row) throw new ServiceError('NOT_FOUND', 'Ten rower nie ma takiej części.');
     return row;
   }
-  const audit = (db: Store, user: User, action: string, entity: string, entityId: string, detail: string) =>
-    db.insert('audit', { id: newId(), at: now().toISOString(), actorId: user.id, action, entity, entityId, detail });
 
   function summarize(rows: BicycleComponent[], issues: ComponentIssue[]): ComponentSummary[] {
     const status = new Map(rows.map((r) => [r.componentRegistryId, r.status]));
@@ -165,6 +153,8 @@ export function createBikeService({ store, photos = inlinePhotoStorage, now = ()
   }
 
   return {
+    ...createShopService({ store, now, newId, guards, passwordIterations }),
+
     getSession(user: User): Session {
       return { user, permissions: permissionsFor(user.role) };
     },
@@ -280,6 +270,7 @@ export function createBikeService({ store, photos = inlinePhotoStorage, now = ()
           if (!issue || issue.bicycleId !== input.bicycleId || !scope(input.componentId).includes(issue.componentId)) throw new ServiceError('INVALID', 'Zgłoszenie nie dotyczy tej części.');
           await tx.update('issues', issueId, { status: 'RESOLVED', resolvedByEntryId: entry.id });
         }
+        await notify(tx, { customerId: bicycle.customerId, bicycleId: bicycle.id, view: 'bike', title: 'Nowy wpis w historii roweru', body: `${requireRegistryEntry(entry.componentId).displayName}: ${entry.description}` });
         await audit(tx, user, 'entry.create', 'history', entry.id, `${component.status} -> ${entry.statusAfter}`);
         return entry;
       });
@@ -363,10 +354,11 @@ export function createBikeService({ store, photos = inlinePhotoStorage, now = ()
       requirePermission(user, 'issue:create');
       const input = parse(reportIssueInput, raw);
       return store.transaction(async (tx) => {
-        await bicycleFor(user, input.bicycleId, tx);
+        const bicycle = await bicycleFor(user, input.bicycleId, tx);
         await componentRow(input.bicycleId, input.componentId, tx);
         const issue: ComponentIssue = { id: newId(), ...input, status: 'OPEN', reportedById: user.id, reportedByName: user.name, createdAt: now().toISOString(), resolvedByEntryId: null };
         await tx.insert('issues', issue);
+        if (user.role === 'client') await notify(tx, { customerId: null, bicycleId: bicycle.id, view: 'bike', title: 'Klient zgłosił problem', body: `${bicycle.brand} ${bicycle.model}, ${requireRegistryEntry(input.componentId).displayName.toLowerCase()}: ${input.description}` });
         await audit(tx, user, 'issue.create', 'issues', issue.id, input.kind);
         return issue;
       });

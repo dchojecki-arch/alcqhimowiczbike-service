@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { BicycleType } from './entities';
 
 /**
  * Centralny rejestr komponentów. To jedyne miejsce, które łączy identyfikator części
@@ -191,3 +192,14 @@ export function leafIds(id: string): string[] {
 /** Zespół, do którego należy część (pierwszy w kolejności rejestru). */
 export const parentAssembly = (id: string): RegistryEntry | undefined =>
   COMPONENT_REGISTRY.find((e) => e.children?.includes(id));
+
+const COMMON = ['front_brake_hose', 'rear_brake_hose', 'rear_derailleur', 'shifter', 'shifter_controls', 'shift_cable', 'pedals'];
+const DISCS = ['front_disc', 'rear_disc'];
+/** Podpowiedź przy dodawaniu roweru: części, które zwykle ma dany rodzaj. Serwisant może ją zmienić. */
+export const TYPICAL_PARTS: Record<BicycleType, readonly string[]> = {
+  'mountain-bike': [...COMMON, ...DISCS, 'suspension_fork'],
+  'road-bike': [...COMMON, ...DISCS, 'front_fork', 'front_derailleur', 'front_shifter', 'bottle_cage'],
+  'gravel-bike': [...COMMON, ...DISCS, 'front_fork', 'bottle_cage'],
+  'city-bike': [...COMMON, 'front_fork', 'bell', 'lights_front', 'lights_rear', 'mudguards', 'kickstand', 'luggage_rack'],
+  ebike: [...COMMON, ...DISCS, 'suspension_fork', 'motor', 'battery', 'motor_controller', 'display_unit', 'wiring', 'charging_port', 'torque_sensor'],
+};

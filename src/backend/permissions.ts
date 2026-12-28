@@ -2,8 +2,8 @@ import type { Bicycle, Permission, Role, User } from '../domain/entities';
 
 /** Jedyna tabela uprawnień. Interfejs dostaje z niej gotową listę i nie sprawdza roli samodzielnie. */
 const GRANTS: Record<Role, readonly Permission[]> = {
-  client: ['bike:read', 'issue:create'],
-  technician: ['bike:read', 'issue:create', 'entry:create', 'entry:correct', 'status:update', 'photo:upload', 'recommendation:manage'],
+  client: ['bike:read', 'issue:create', 'estimate:decide'],
+  technician: ['bike:read', 'issue:create', 'entry:create', 'entry:correct', 'status:update', 'photo:upload', 'recommendation:manage', 'estimate:write', 'component:edit', 'shop:manage'],
 };
 
 export const permissionsFor = (role: Role): Permission[] => [...GRANTS[role]];

@@ -5,6 +5,7 @@ import { DIAGNOSIS_STATUSES, STATUS_STYLES } from '../domain/status';
 import { toServiceError, useQuery } from '../data/query';
 import { useExplorer, useExplorerStore, type PanelTab } from '../state/explorerStore';
 import { useExplorerData } from './context';
+import { ComponentForm } from './ComponentForm';
 import { EntryForm } from './EntryForm';
 import { formatDate, formatKm } from './format';
 import { HistoryTab } from './History';
@@ -63,7 +64,7 @@ export function ComponentPanel({ componentId }: { componentId: string }) {
             {tab === 'overview' && <QueryView query={details} lines={7}>{(d) => <Overview details={d} />}</QueryView>}
             {tab === 'history' && <HistoryTab componentId={componentId} />}
             {tab === 'photos' && <PhotosTab componentId={componentId} />}
-            {tab === 'specs' && <QueryView query={details}>{(d) => <Specs details={d} />}</QueryView>}
+            {tab === 'specs' && <QueryView query={details}>{(d) => <Specs key={version} details={d} />}</QueryView>}
           </div>
           <footer className="panel-actions">
             {can('entry:create') && reg.serviceable && <button type="button" className="button button-primary" onClick={() => store.getState().set({ panel: 'entry' })}><Icon name="wrench" />Dodaj wpis serwisowy</button>}
@@ -140,8 +141,13 @@ function StatusChange({ details: d }: { details: ComponentDetails }) {
 function Specs({ details: d }: { details: ComponentDetails }) {
   const c = d.component;
   const reg = requireRegistryEntry(c.componentRegistryId);
+  const { can } = useExplorerData();
+  const [editing, setEditing] = useState(false);
   const fields = [...new Set([...reg.specFields, ...Object.keys(c.specifications)])];
+  if (editing) return <ComponentForm componentId={c.componentRegistryId} component={c} onClose={() => setEditing(false)} />;
   return (
+    <div className="stack">
+    {can('component:edit') && <button type="button" className="button button-wide" onClick={() => setEditing(true)}><Icon name="edit" />Edytuj dane części</button>}
     <dl className="facts">
       <div><dt>Producent</dt><dd>{c.manufacturer ?? 'Brak danych'}</dd></div>
       <div><dt>Model</dt><dd>{c.model ?? 'Brak danych'}</dd></div>
@@ -153,5 +159,6 @@ function Specs({ details: d }: { details: ComponentDetails }) {
       <div><dt>Odstęp między kontrolami</dt><dd>{reg.serviceInterval ? [`${reg.serviceInterval.months} mies.`, reg.serviceInterval.km && formatKm(reg.serviceInterval.km)].filter(Boolean).join(' lub ') : 'Nie ustalono'}</dd></div>
       <div><dt>Identyfikator części</dt><dd><code>{reg.componentId}</code></dd></div>
     </dl>
+    </div>
   );
 }

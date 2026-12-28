@@ -15,5 +15,5 @@ export const entry = (patch: Partial<CreateEntryInput> = {}): CreateEntryInput =
 });
 export const memoryStore = async (): Promise<Store & Pick<MemoryStore, 'snapshot'>> => new MemoryStore(await buildDemoSnapshot());
 export function serviceOn(store: Store, now = () => NOW) {
-  return createBikeService({ store, now, resolveManifestUrl: (id) => (id === 'missing' ? null : `/models/${id}/manifest.json`) });
+  return createBikeService({ store, now, passwordIterations: 1000, resolveManifestUrl: (id) => (id === 'missing' ? null : `/models/${id}/manifest.json`) });
 }
