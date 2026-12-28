@@ -30,16 +30,17 @@ export function LabelProjector({ model, layer, columns, explode, version }: { mo
       if (!a) { el.style.visibility = 'hidden'; continue; }
       p.current.copy(a).project(camera);
       if (p.current.z > 1 || Math.abs(p.current.x) > 1.15 || Math.abs(p.current.y) > 1.15) { el.style.visibility = 'hidden'; continue; }
+      if (!columns || el.dataset.marker !== undefined) {
+        el.style.visibility = 'visible';
+        el.style.transform = `translate(${(((p.current.x + 1) / 2) * size.width).toFixed(1)}px,${(((1 - p.current.y) / 2) * size.height).toFixed(1)}px) translate(-50%,-50%)`;
+        continue;
+      }
       let s = cache.current.get(id);
       if (!s) { s = { w: el.offsetWidth, h: el.offsetHeight }; cache.current.set(id, s); }
       els.set(id, el);
       items.push({ id, x: ((p.current.x + 1) / 2) * size.width, y: ((1 - p.current.y) / 2) * size.height, width: s.w, height: s.h });
     }
     const line = (id: string) => root.querySelector<SVGLineElement>(`line[data-line="${id}"]`);
-    if (!columns) {
-      for (const i of items) { const el = els.get(i.id)!; el.style.visibility = 'visible'; el.style.transform = `translate(${i.x.toFixed(1)}px,${i.y.toFixed(1)}px) translate(-50%,-50%)`; }
-      return;
-    }
     const placed = layoutLabels(items, { left: insets.left + 16, right: size.width - insets.right - 16, top: insets.top + 12, bottom: size.height - insets.bottom - 12 });
     const seen = new Set(placed.map((l) => l.id));
     for (const i of items) if (!seen.has(i.id)) { els.get(i.id)!.style.visibility = 'hidden'; line(i.id)?.setAttribute('opacity', '0'); }

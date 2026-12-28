@@ -1,14 +1,14 @@
 import { createStore, useStore } from 'zustand';
 import { createContext, useContext } from 'react';
-import type { CameraView, Insets } from '../engine/cameraMath';
-import { NO_INSETS } from '../engine/cameraMath';
+import type { CameraView, Insets } from '../engine/cameraTypes';
+import { NO_INSETS } from '../engine/cameraTypes';
 import type { QualitySetting, QualityTier } from '../engine/quality';
 import type { ViewMode } from '../engine/visualState';
 
 export type PanelTab = 'overview' | 'history' | 'photos' | 'specs';
 export type PanelView = 'details' | 'entry' | 'issue';
 export type SelectionScope = 'part' | 'group';
-export type CameraCommand = { type: 'view'; view: CameraView } | { type: 'focus'; id: string } | { type: 'zoom'; factor: number };
+export type CameraCommand = { type: 'view'; view: CameraView } | { type: 'focus'; id: string } | { type: 'zoom'; factor: number } | { type: 'orbit'; azimuth: number; polar: number };
 export type ModelState =
   | { status: 'idle' } | { status: 'loading'; progress: number } | { status: 'ready' }
   | { status: 'missing' } | { status: 'error'; message: string };
@@ -33,6 +33,7 @@ export interface ExplorerState {
   setMode(mode: ViewMode): void;
   setView(view: CameraView): void;
   zoom(factor: number): void;
+  orbit(azimuth: number, polar: number): void;
   reset(): void;
   set(patch: Partial<Pick<ExplorerState, 'tab' | 'panel' | 'scope' | 'renderer' | 'quality' | 'tier' | 'model' | 'insets'>>): void;
 }
@@ -54,6 +55,7 @@ export const createExplorerStore = (init: Partial<Pick<ExplorerState, 'renderer'
       setMode: (mode) => set((s) => ({ mode, ...command(s.selectedId ? { type: 'focus', id: s.selectedId } : { type: 'view', view: s.view })(s) })),
       setView: (view) => set((s) => ({ view, ...command({ type: 'view', view })(s) })),
       zoom: (factor) => set(command({ type: 'zoom', factor })),
+      orbit: (azimuth, polar) => set(command({ type: 'orbit', azimuth, polar })),
       reset: () => set((s) => ({ mode: 'standard', view: 'perspective', selectedId: null, hoveredId: null, panel: 'details', ...command({ type: 'view', view: 'perspective' })(s) })),
       set: (patch) => set(patch),
     };

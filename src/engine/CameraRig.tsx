@@ -2,10 +2,11 @@ import { OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import gsap from 'gsap';
 import { useEffect, useMemo, useRef } from 'react';
-import { Box3, Vector3, type PerspectiveCamera } from 'three';
+import { Box3, Spherical, Vector3, type PerspectiveCamera } from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useExplorer, useExplorerStore } from '../state/explorerStore';
-import { focusPose, MAX_POLAR, MIN_POLAR, planPath, viewPose, type Insets, type Pose, type Viewport } from './cameraMath';
+import { focusPose, MAX_POLAR, MIN_POLAR, planPath, viewPose, type Pose, type Viewport } from './cameraMath';
+import type { Insets } from './cameraTypes';
 import { partBox, type BikeModel } from './modelLoader';
 import type { SceneData } from './sceneTypes';
 
@@ -55,6 +56,12 @@ export function CameraRig({ model, data, duration, reducedMotion, explodeTarget,
       offset.setLength(Math.min(c.maxDistance, Math.max(c.minDistance, offset.length() * cmd.factor)));
       to = { target: from.target, position: from.target.clone().add(offset) };
       focused = store.getState().selectedId;
+    } else if (cmd.type === 'orbit') {
+      const sph = new Spherical().setFromVector3(from.position.clone().sub(from.target));
+      sph.theta += cmd.azimuth;
+      sph.phi = Math.min(c.maxPolarAngle, Math.max(c.minPolarAngle, sph.phi + cmd.polar));
+      to = { target: from.target, position: from.target.clone().add(new Vector3().setFromSpherical(sph)) };
+      focused = store.getState().selectedId;
     } else if (cmd.type === 'focus') {
       const leaves = data.leavesOf(cmd.id);
       const box = new Box3();
@@ -65,7 +72,8 @@ export function CameraRig({ model, data, duration, reducedMotion, explodeTarget,
         if (p && boxes.has(id)) { box.union(boxes.get(id)!); direction.add(p.viewDirection.clone().normalize()); }
         else if (h) box.union(new Box3().setFromCenterAndSize(new Vector3(...h.position), new Vector3().setScalar(h.radius * 2.4)));
       }
-      if (box.isEmpty()) return;
+      // Model nie pokazuje tej części. Zostawiamy widok, a dane otwiera panel.
+      if (box.isEmpty()) { onSettled(null); return; }
       if (direction.lengthSq() < 0.05) direction.set(0.35, 0.22, box.getCenter(new Vector3()).z < -0.01 ? -1 : 1);
       to = focusPose(box, direction, viewportRef.current, obstacles);
       focused = cmd.id;
@@ -73,7 +81,8 @@ export function CameraRig({ model, data, duration, reducedMotion, explodeTarget,
 
     move.current?.kill();
     onSettled(null);
-    const path = cmd.type === 'zoom' ? (k: number): Pose => ({ target: to.target, position: from.position.clone().lerp(to.position, k) }) : planPath(from, to, model.bounds.getCenter(new Vector3()), obstacles);
+    const local = cmd.type === 'zoom' || cmd.type === 'orbit';
+    const path = local ? (k: number): Pose => ({ target: to.target, position: from.position.clone().lerp(to.position, k) }) : planPath(from, to, model.bounds.getCenter(new Vector3()), obstacles);
     const apply = (k: number) => { const p = path(k); cam.position.copy(p.position); c.target.copy(p.target); cam.lookAt(p.target); invalidate(); };
     const finish = () => { c.enabled = true; c.update(); invalidate(); onSettled(focused); };
     const jump = reducedMotion || !placed.current;
@@ -81,7 +90,7 @@ export function CameraRig({ model, data, duration, reducedMotion, explodeTarget,
     if (jump) { apply(1); finish(); return; }
     c.enabled = false;
     const proxy = { k: 0 };
-    move.current = gsap.to(proxy, { k: 1, duration: (cmd.type === 'zoom' ? 0.35 : 1) * (duration / 1000), ease: 'power3.inOut', onUpdate: () => apply(proxy.k), onComplete: finish });
+    move.current = gsap.to(proxy, { k: 1, duration: (local ? 0.35 : 1) * (duration / 1000), ease: 'power3.inOut', onUpdate: () => apply(proxy.k), onComplete: finish });
     // Rozmiar okna i dane nie wywołują ruchu. Robi to tylko nowe polecenie albo nowy model.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [command, model]);

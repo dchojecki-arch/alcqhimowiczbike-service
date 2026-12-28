@@ -3,8 +3,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { requireRegistryEntry } from '../domain/registry';
-import { modelManifestSchema, type Hotspot, type ModelManifest } from './manifest';
+import type { Hotspot, ModelManifest } from './manifest';
 import { createPartMaterial, createPartUniforms, type PartUniforms } from './materials';
+import { loadManifest, ModelLoadError } from './modelLoaderLite';
 import { resolveComponents, type Resolution } from './modelResolver';
 
 export interface ModelPart {
@@ -29,8 +30,6 @@ export interface BikeModel {
   dispose(): void;
 }
 
-export class ModelLoadError extends Error { name = 'ModelLoadError'; }
-
 async function fetchWithProgress(url: string, signal: AbortSignal, onProgress: (p: number) => void): Promise<ArrayBuffer> {
   const res = await fetch(url, { signal });
   if (!res.ok) throw new ModelLoadError(`Nie udało się pobrać modelu (${res.status}).`);
@@ -50,14 +49,6 @@ async function fetchWithProgress(url: string, signal: AbortSignal, onProgress: (
   }
   if (at !== total) throw new ModelLoadError('Pobieranie modelu zostało przerwane.');
   return out.buffer;
-}
-
-export async function loadManifest(url: string, signal?: AbortSignal): Promise<ModelManifest> {
-  const res = await fetch(url, { signal });
-  if (!res.ok) throw new ModelLoadError(`Nie znaleziono opisu modelu (${res.status}).`);
-  const parsed = modelManifestSchema.safeParse(await res.json().catch(() => null));
-  if (!parsed.success) throw new ModelLoadError('Opis modelu ma nieprawidłowy format.');
-  return parsed.data;
 }
 
 export async function loadBikeModel(manifestUrl: string, signal: AbortSignal, onProgress: (p: number) => void): Promise<BikeModel> {

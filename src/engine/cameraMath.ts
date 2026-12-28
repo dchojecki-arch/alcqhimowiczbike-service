@@ -1,9 +1,8 @@
 import { Box3, MathUtils, Spherical, Vector3 } from 'three';
+import type { CameraView, Insets } from './cameraTypes';
 
 export interface Pose { position: Vector3; target: Vector3 }
 export interface Viewport { width: number; height: number; fov: number; insets: Insets }
-export interface Insets { top: number; right: number; bottom: number; left: number }
-export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 /** Kąt od pionu. Ograniczenie nie pozwala wejść pod podłoże ani przewrócić widoku. */
 export const MIN_POLAR = 0.02;
@@ -39,7 +38,9 @@ export function fitDistance(box: Box3, target: Vector3, direction: Vector3, view
 const insideAny = (p: Vector3, boxes: readonly Box3[], pad: number) => boxes.some((b) => p.x > b.min.x - pad && p.x < b.max.x + pad && p.y > b.min.y - pad && p.y < b.max.y + pad && p.z > b.min.z - pad && p.z < b.max.z + pad);
 
 /** Pozycja docelowa: kadruje część i odsuwa kamerę, dopóki stoi ona wewnątrz innej części. */
-export function focusPose(box: Box3, direction: Vector3, view: Viewport, obstacles: readonly Box3[], { margin = 1.9, minDistance = 0.3 } = {}): Pose {
+export function focusPose(box: Box3, direction: Vector3, view: Viewport, obstacles: readonly Box3[], { minDistance = 0.3 } = {}): Pose {
+  // Mała część potrzebuje otoczenia, żeby było widać, gdzie jest. Koło wypełnia kadr samo.
+  const margin = MathUtils.clamp(2.1 - box.getSize(new Vector3()).length(), 1.2, 1.9);
   const target = box.getCenter(new Vector3());
   const d = direction.clone().normalize();
   let dist = Math.max(minDistance, fitDistance(box, target, d, view, margin));
@@ -86,8 +87,6 @@ export function planPath(from: Pose, to: Pose, center: Vector3, obstacles: reado
     : { position: at(t, bulge), target: from.target.clone().lerp(to.target, t) };
 }
 
-export const CAMERA_VIEWS = ['perspective', 'front', 'side', 'rear', 'top'] as const;
-export type CameraView = (typeof CAMERA_VIEWS)[number];
 export const VIEW_DIRECTIONS: Record<CameraView, readonly [number, number, number]> = {
   perspective: [0.62, 0.3, 1], front: [1, 0.06, 0.0001], side: [0.0001, 0.03, 1], rear: [-1, 0.06, 0.0001], top: [0, 1, 0.03],
 };
