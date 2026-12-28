@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { BRAND } from '../domain/brand';
 import { loadManifest } from '../engine/modelLoaderLite';
 import { schematicSchema, type ModelManifest, type Schematic as Data } from '../engine/manifest';
 import { requireRegistryEntry } from '../domain/registry';
@@ -53,16 +54,16 @@ function Drawing({ data, leavesOf, resolvePick }: { data: Data; leavesOf: (id: s
         if (!components.has(id) && requireRegistryEntry(id).optional) return null;
         const status = statusOf(id);
         const on = selected.has(id);
-        const tint = on ? (status === 'UNKNOWN' ? '#7cc7ff' : STATUS_STYLES[status].color) : hovered.has(id) ? '#7cc7ff' : (mode === 'service' ? !['UNKNOWN', 'GOOD'].includes(status) : needsAction(status)) ? STATUS_STYLES[status].color : null;
+        const tint = on ? (status === 'UNKNOWN' ? BRAND.accent : STATUS_STYLES[status].color) : hovered.has(id) ? BRAND.accent : (mode === 'service' ? !['UNKNOWN', 'GOOD'].includes(status) : needsAction(status)) ? STATUS_STYLES[status].color : null;
         const common = {
           'data-shape': id, opacity: mode === 'component' && selected.size && !on ? 0.18 : 1,
           onClick: () => components.has(id) && store.getState().select(resolvePick(id)), onPointerEnter: () => components.has(id) && store.getState().hover(resolvePick(id)), onPointerLeave: () => store.getState().hover(null),
         };
-        const stroke = tint ?? '#8693a5';
-        if (s.shape.t === 'ring') return <circle key={i} {...common} cx={s.shape.c[0]} cy={y(s.shape.c[1])} r={s.shape.r} fill="none" stroke={tint ?? '#5a6676'} strokeOpacity={tint ? 0.95 : 0.62} strokeWidth={Math.max(s.shape.w, 0.003)} />;
+        const stroke = tint ?? '#929699';
+        if (s.shape.t === 'ring') return <circle key={i} {...common} cx={s.shape.c[0]} cy={y(s.shape.c[1])} r={s.shape.r} fill="none" stroke={tint ?? '#64686c'} strokeOpacity={tint ? 0.95 : 0.62} strokeWidth={Math.max(s.shape.w, 0.003)} />;
         const pts = s.shape.p.map((p) => `${p[0]},${y(p[1])}`).join(' ');
         if (s.shape.t === 'line') return <polyline key={i} {...common} points={pts} fill="none" stroke={stroke} strokeWidth={s.shape.w} />;
-        return <polygon key={i} {...common} points={pts} fill={tint ?? '#46515f'} fillOpacity={tint ? 0.85 : 0.9} stroke={stroke} strokeWidth={0.0018} strokeLinejoin="round" />;
+        return <polygon key={i} {...common} points={pts} fill={tint ?? '#4c5054'} fillOpacity={tint ? 0.85 : 0.9} stroke={stroke} strokeWidth={0.0018} strokeLinejoin="round" />;
       })}
     </svg>
   );

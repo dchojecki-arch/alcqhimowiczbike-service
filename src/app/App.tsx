@@ -6,6 +6,7 @@ import { BICYCLE_TYPE_LABELS, type Permission } from '../domain/entities';
 import { BicycleExplorer, downloadFile } from '../ui/BicycleExplorer';
 import type { Notify, SaveFile } from '../ui/context';
 import { Icon, type IconName } from '../ui/Icon';
+import { Logo } from '../ui/Logo';
 import { ErrorNote, Skeleton } from '../ui/primitives';
 import { AccountMenu } from './Account';
 import { demoBackend, httpBackend, type AppBackend } from './backend';
@@ -86,7 +87,7 @@ function Shell({ backend, repository, onAgain }: { backend: AppBackend; reposito
   const body = (
     <div className="app">
       <header className="topbar">
-        <h1>Bike Service OS</h1>
+        <h1><Logo /></h1>
         {current && <label className="bike-picker"><span className="sr-only">Rower</span><select id="bike" value={current.bicycle.id} onChange={(e) => { setPart(undefined); setPicked(e.target.value); }}>{[...Map.groupBy(bikes.data!, (x) => x.bicycle.type)].map(([type, list]) => <optgroup key={type} label={BICYCLE_TYPE_LABELS[type]}>{list.map(({ bicycle: b, customerName }) => <option key={b.id} value={b.id}>{b.brand} {b.model}{s?.user.role === 'technician' ? `, ${customerName}` : ''}</option>)}</optgroup>)}</select></label>}
         {backend.demo && <p className="demo-badge" title="Osoby, rowery i wpisy są zmyślone. Model 3D jest poglądowy i nie przedstawia żadnej marki.">Dane demonstracyjne</p>}
         <div className="topbar-end">

@@ -22,7 +22,7 @@ export const STATUS_STYLES: Record<ComponentStatus, StatusStyle> = {
   ATTENTION: { label: 'Wymaga kontroli', diagnosis: 'Do obserwacji', description: 'Część działa, ale trzeba ją obserwować.', color: '#f5cf57', glyph: 'eye', fill: 0.05, rim: 0.85 },
   WORN: { label: 'Zużyty', diagnosis: 'Zużyty', description: 'Część osiągnęła granicę zużycia.', color: '#ff9440', glyph: 'wave', fill: 0.34, rim: 0.7 },
   REPAIR: { label: 'Wymaga naprawy', diagnosis: 'Uszkodzony', description: 'Część jest uszkodzona i wymaga naprawy.', color: '#ff5147', glyph: 'cross', fill: 0.48, rim: 0.8 },
-  REPLACED: { label: 'Wymieniony', diagnosis: 'Wymieniony', description: 'Część wymieniono przy ostatniej usłudze.', color: '#58a6ff', glyph: 'swap', fill: 0.07, rim: 0.7 },
+  REPLACED: { label: 'Wymieniony', diagnosis: 'Wymieniony', description: 'Część wymieniono przy ostatniej usłudze.', color: '#8596ff', glyph: 'swap', fill: 0.07, rim: 0.7 },
   UNKNOWN: { label: 'Brak danych', diagnosis: 'Brak danych', description: 'Nie ma jeszcze wpisu serwisowego.', color: '#98a2b3', glyph: 'dash', fill: 0, rim: 0 },
 };
 

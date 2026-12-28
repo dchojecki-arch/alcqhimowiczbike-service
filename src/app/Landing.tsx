@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { toServiceError, useQuery } from '../data/query';
 import type { ShopInfo } from '../domain/shop';
+import { Logo } from '../ui/Logo';
 import { ErrorNote, Field, Skeleton } from '../ui/primitives';
 import type { AppBackend } from './backend';
 
@@ -22,7 +23,7 @@ export function Landing({ backend, onEnter }: { backend: AppBackend; onEnter: ()
       <header className="landing-hero">
         <img src="./landing-bike.webp" alt="" width={1600} height={900} />
         <div className="landing-title">
-          <p className="landing-name">{d ? d.name || <Missing>Nazwa serwisu do uzupełnienia</Missing> : 'Bike Service OS'}</p>
+          <p className="landing-name"><Logo /></p>
           <h1>Cała historia Twojego roweru w jednym miejscu</h1>
           {d?.about && <p className="landing-lead">{d.about}</p>}
         </div>

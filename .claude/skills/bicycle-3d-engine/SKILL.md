@@ -26,7 +26,7 @@ Silnik dostaje dane tylko przez `SceneData` (`src/engine/sceneTypes.ts`). Interf
 1. **Bez zgadywania.** Brak siatki to hotspot z wyjaśnieniem albo brak powiązania. Brak wpisu to `UNKNOWN`.
 2. **Status wynika z historii.** Zmienia go tylko nowy wpis. Pole `status` części jest pochodne.
 3. **Historia jest tylko do dopisywania.** Korekta to nowa wersja z `supersedesId` i powodem.
-4. **Kolor nigdy nie jest sam.** Każdy status ma też kształt i nazwę.
+4. **Kolor nigdy nie jest sam.** Każdy status ma też kształt i nazwę. Kolory marki bierz z `src/domain/brand.ts`, a nie wpisuj ich na sztywno.
 5. **Ruch poza Reactem.** Kamera, etykiety i materiały zmieniają się w pętli renderowania przez referencje.
 
 ## Kamera

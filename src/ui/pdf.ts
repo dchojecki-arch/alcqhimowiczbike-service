@@ -2,13 +2,17 @@ import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import regularUrl from '../assets/InstrumentSans_400Regular.ttf?url';
 import boldUrl from '../assets/InstrumentSans_600SemiBold.ttf?url';
+import { BRAND } from '../domain/brand';
 import { BICYCLE_TYPE_LABELS, SERVICE_TYPE_LABELS, type BicycleOverview, type HistoryItem, type ServiceBook } from '../domain/entities';
 import type { Passport } from '../domain/shop';
 import { requireRegistryEntry } from '../domain/registry';
+import { LOGO_NAME, LOGO_PATHS, LOGO_SIZE } from './logoPaths';
 import { STATUS_STYLES } from '../domain/status';
 import { formatDate, formatKm, formatMoney } from './format';
 
-const INK = rgb(0.07, 0.09, 0.12), MUTED = rgb(0.36, 0.4, 0.46), LINE = rgb(0.83, 0.86, 0.89), BLUE = rgb(0.08, 0.36, 0.62);
+const INK = rgb(0.07, 0.09, 0.12), MUTED = rgb(0.36, 0.4, 0.46), LINE = rgb(0.83, 0.86, 0.89);
+const ink = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255); return rgb(r!, g!, b!); };
+const BRAND_INK = ink(BRAND.print);
 const M = 48, W = 595.28, H = 841.89;
 
 /** Prosty skład od góry do dołu z automatycznym łamaniem stron. */
@@ -50,8 +54,13 @@ class Writer {
     }
     this.y -= gap;
   }
+  logo(width = 104) {
+    const scale = width / LOGO_SIZE.width;
+    for (const p of LOGO_PATHS) this.page.drawSvgPath(p.d, { x: M, y: this.y, scale, color: ink(p.fill), borderWidth: 0 });
+    this.y -= LOGO_SIZE.height * scale + 18;
+  }
   rule(space = 8) { this.ensure(space * 2); this.y -= space; this.page.drawLine({ start: { x: M, y: this.y }, end: { x: W - M, y: this.y }, thickness: 0.7, color: LINE }); this.y -= space * 0.6; }
-  heading(t: string) { this.ensure(60); this.y -= 12; this.text(t, { size: 14, bold: true, gap: 6 }); }
+  heading(t: string) { this.ensure(60); this.y -= 12; this.text(t, { size: 14, bold: true, gap: 6, color: BRAND_INK }); }
   keep(h: number) { this.ensure(h); }
   facts(rows: [string, string][]) { for (const [k, v] of rows) { this.ensure(16); const y = this.y; this.text(k, { color: MUTED, width: 130, gap: 0 }); const after = this.y; this.y = y; this.text(v, { x: M + 140, gap: 0 }); this.y = Math.min(this.y, after) - 3; } }
   async save(footer: string) {
@@ -71,15 +80,17 @@ async function create(title: string, fonts?: PdfFonts) {
   const f = fonts ?? (await loadFonts());
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
-  doc.setTitle(title); doc.setLanguage('pl-PL'); doc.setCreator('Bike Service OS');
-  return new Writer(doc, await doc.embedFont(f.regular, { subset: true }), await doc.embedFont(f.bold, { subset: true }));
+  doc.setTitle(title); doc.setLanguage('pl-PL'); doc.setCreator(LOGO_NAME);
+  const w = new Writer(doc, await doc.embedFont(f.regular, { subset: true }), await doc.embedFont(f.bold, { subset: true }));
+  w.logo();
+  return w;
 }
 
 const DEMO = 'Dane demonstracyjne';
 export async function buildServiceBookPdf(book: ServiceBook, demo = false, fonts?: PdfFonts): Promise<Blob> {
   const b = book.bicycle;
   const w = await create(`Książka serwisowa: ${b.brand} ${b.model}`, fonts);
-  if (demo) w.text(DEMO, { color: BLUE, bold: true });
+  if (demo) w.text(DEMO, { color: BRAND_INK, bold: true });
   w.text('Książka serwisowa', { size: 24, bold: true, gap: 2 });
   w.text(`${b.brand} ${b.model}`, { size: 14, gap: 12 });
   w.facts([['Właściciel', book.customerName], ['Typ', BICYCLE_TYPE_LABELS[b.type]], ['Rok', b.year ? String(b.year) : 'Brak danych'], ['Numer seryjny', b.serialNumber ?? 'Brak danych'], ['Numer ramy', b.frameNumber ?? 'Brak danych'], ['Przebieg', formatKm(b.mileage)], ['Data wydruku', formatDate(book.generatedAt)]]);
@@ -99,7 +110,7 @@ export async function buildServiceBookPdf(book: ServiceBook, demo = false, fonts
   const total = book.entries.reduce((s, e) => s + (e.cost ?? 0), 0);
   w.rule();
   w.text(`Suma kosztów w historii: ${formatMoney(total)}`, { bold: true });
-  return w.save(`Bike Service OS${demo ? `. ${DEMO}` : ''}`);
+  return w.save(`${LOGO_NAME}${demo ? `. ${DEMO}` : ''}`);
 }
 
 function entry(w: Writer, e: HistoryItem) {
@@ -120,14 +131,14 @@ export async function buildEntryPdf(overview: BicycleOverview, e: HistoryItem, f
   w.text('Protokół serwisowy', { size: 22, bold: true, gap: 8 });
   w.facts([['Rower', `${overview.bicycle.brand} ${overview.bicycle.model}`], ['Właściciel', overview.customerName], ['Numer seryjny', overview.bicycle.serialNumber ?? 'Brak danych']]);
   entry(w, e);
-  return w.save('Bike Service OS');
+  return w.save(LOGO_NAME);
 }
 
 /** Paszport dla kupującego. Dane w `Passport` nie zawierają właściciela, kosztów ani numeru do logowania. */
 export async function buildPassportPdf(p: Passport, demo = false, fonts?: PdfFonts): Promise<Blob> {
   const b = p.bicycle, name = (id: string) => requireRegistryEntry(id).displayName;
   const w = await create(`Paszport roweru: ${b.brand} ${b.model}`, fonts);
-  if (demo) w.text(DEMO, { color: BLUE, bold: true });
+  if (demo) w.text(DEMO, { color: BRAND_INK, bold: true });
   w.text('Paszport roweru', { size: 26, bold: true, gap: 2 });
   w.text(`${b.brand} ${b.model}`, { size: 15, gap: 12 });
   w.facts([['Typ', BICYCLE_TYPE_LABELS[b.type]], ['Rok', b.year ? String(b.year) : 'Brak danych'], ['Numer seryjny', b.serialNumber ?? 'Brak danych'], ['Numer ramy', b.frameNumber ?? 'Brak danych'], ['Przebieg', formatKm(b.mileage)], ['Wpisy serwisowe', String(p.entries.length)], ...(p.shopName ? [['Prowadzi serwis', p.shopName] as [string, string]] : []), ['Stan na dzień', formatDate(p.generatedAt)]]);
@@ -159,5 +170,5 @@ export async function buildPassportPdf(p: Passport, demo = false, fonts?: PdfFon
   }
   w.rule();
   w.text('Dokument nie zawiera danych właściciela ani kosztów napraw. Przed zakupem porównaj numer ramy z numerem na rowerze.', { size: 9, color: MUTED });
-  return w.save(`${p.shopName || 'Bike Service OS'}${demo ? `. ${DEMO}` : ''}`);
+  return w.save(`${p.shopName || LOGO_NAME}${demo ? `. ${DEMO}` : ''}`);
 }

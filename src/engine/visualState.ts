@@ -1,9 +1,10 @@
+import { BRAND } from '../domain/brand';
 import { needsAction, STATUS_STYLES, type ComponentStatus } from '../domain/status';
 
 export const VIEW_MODES = ['standard', 'exploded', 'component', 'service', 'technical'] as const;
 export type ViewMode = (typeof VIEW_MODES)[number];
 
-export const ACCENT = '#7cc7ff';
+export const ACCENT = BRAND.accent;
 
 export interface VisualState { accent: string; fill: number; rim: number; ghost: number }
 export interface VisualContext {

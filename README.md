@@ -71,3 +71,9 @@ Profile iPhone, iPad i Android to emulacja w Chromium. Modele, osoby, wpisy i zd
 
 - [Plan, wdrożenie i ryzyka](docs/PLAN.md)
 - [Zasady silnika 3D](.claude/skills/bicycle-3d-engine/SKILL.md)
+
+## Identyfikacja wizualna
+
+- Kolory marki są w `src/domain/brand.ts`: błękit z logo `#01a3d4`, neutralne grafity i ciemniejszy błękit `#00749a` do druku. Zmienne w `src/ui/styles.css` mają te same wartości. Test w `src/ui/ui.test.ts` pilnuje zgodności i kontrastu 4,5:1.
+- Logo jest w `src/ui/logoPaths.ts` i `public/logo.svg`. Na stronie firmy był tylko obrazek o szerokości 239 px, więc wektor odrysowano. Gdy pojawi się oryginał, wystarczy podmienić te pliki.
+- Kolory statusów części są osobno w `src/domain/status.ts`, bo mają stałe znaczenie.
