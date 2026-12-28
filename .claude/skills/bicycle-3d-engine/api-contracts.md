@@ -17,7 +17,7 @@ Kontrakt jest w `src/data/routes.ts`: metoda, ścieżka, schemat odpowiedzi i wy
 | `updateComponentStatus` | `POST /component-status` | `status:update` |
 | `uploadComponentPhoto` | `POST /photos` | `photo:upload` |
 
-Pozostałe operacje (kosztorysy, gwarancje, karta, powiadomienia, klienci, ustawienia) są w `src/backend/shopService.ts` i w tym samym `ROUTES`. Poza `ROUTES` działają tylko `GET /shop`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/password` i pliki zdjęć.
+Pozostałe operacje (kosztorysy, gwarancje, karta, powiadomienia, klienci, ustawienia) są w `src/backend/shopService.ts`, a kalendarz i karta serwisowa w `src/backend/workshopService.ts`. Wszystkie są w tym samym `ROUTES`. Poza `ROUTES` działają tylko `GET /shop`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/password` i pliki zdjęć.
 
 Błąd: `{ "error": { "code", "message", "fields" } }`. Klucze `fields` to ścieżki pól formularza.
 
@@ -40,5 +40,8 @@ Kwoty są w groszach, daty usług w formacie `RRRR-MM-DD` bez strefy czasowej. N
 
 - **Kosztorys:** szkic, wysłany, zaakceptowany lub odrzucony, zakończony. Decyduje klient. Wysłanego nie można zmienić bez wycofania.
 - **Karta:** progi są w ustawieniach serwisu. Pieczątkę daje robocizna albo części powyżej progu, najwyżej jedną za kosztorys. Liczy `earnsStamp`.
+- **Zapisy:** klient wysyła prośbę w godzinach i limicie z ustawień, najwyżej jedną na rower. Serwisant zapisuje od razu, także poza limitem. „Dziś” i godziny liczy `shopDay` i `shopHour` w czasie polskim, a nie UTC.
+- **Karta serwisowa:** rower ma najwyżej jedną otwartą. Przyjęcie otwiera zlecenie, wydanie je zamyka. Klient dostaje stan przez `listRepairs`, bez notatek i zadań. Nie dodawaj ich tam.
+- **Edycja roweru:** rodzaj można zmienić tylko bez historii, a przebieg nie może być niższy niż w historii.
 - **Paszport:** nie zawiera danych klienta, cen ani numeru do logowania. Nie dodawaj ich.
 - **Powiadomienia:** `notify` zapisuje wiadomość w aplikacji. SMS i e-mail trafiają do kolejki tylko w kanale z dostawcą, a wysyła je `server/deliveries.ts` po transakcji. Nie pokazuj wiadomości jako wysłanej, zanim przyjmie ją dostawca.

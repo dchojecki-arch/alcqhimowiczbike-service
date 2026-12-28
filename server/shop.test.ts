@@ -18,7 +18,7 @@ let template: Blob | File;
 beforeAll(async () => {
   const db = await PGlite.create();
   await db.exec(await migrationSql());
-  await importSnapshot(new PostgresStore(pgliteClient(db)), await buildDemoSnapshot());
+  await importSnapshot(new PostgresStore(pgliteClient(db)), await buildDemoSnapshot([], NOW));
   template = await db.dumpDataDir('none');
   await db.close();
 }, 60_000);
@@ -135,7 +135,7 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
     expect(parts).toContain('front_fork');
     expect(parts).not.toContain('motor');
     expect(await s.createBicycle(TECH, { ...input, customerId: user.customerId })).toMatchObject({ password: null, customerName: 'Ewa Testowa' });
-    for (const f of [s.createBicycle, s.issueAccess, s.listCustomers, s.saveSettings, s.saveComponent, s.addWarranty, s.completeInspection, s.changeLoyalty, s.sendMessage, s.getChannels, s.saveContact, s.listDeliveries]) await expect((async () => (f as (u: User, raw: unknown) => unknown).call(s, CLIENT, {}))()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    for (const f of [s.createBicycle, s.issueAccess, s.listCustomers, s.saveSettings, s.saveComponent, s.addWarranty, s.completeInspection, s.changeLoyalty, s.sendMessage, s.getChannels, s.saveCustomer, s.getCustomer, s.updateBicycle, s.listDeliveries]) await expect((async () => (f as (u: User, raw: unknown) => unknown).call(s, CLIENT, {}))()).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('paszport do sprzedaży nie zawiera danych klienta, kosztów ani numeru do logowania', async () => {

@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { Bicycle, Permission, User } from '../domain/entities';
-import type { Channels, Notification } from '../domain/shop';
+import { DEFAULT_SETTINGS, type Channels, type Notification, type ShopSettings } from '../domain/shop';
+import { shopDay } from '../domain/workshop';
 import { ServiceError } from './errors';
 import { canAccessBicycle, hasPermission } from './permissions';
 import type { Store } from './store';
@@ -13,6 +14,12 @@ export function parse<S extends z.ZodType>(schema: S, input: unknown): z.infer<S
   throw new ServiceError('INVALID', 'Popraw zaznaczone pola.', fields);
 }
 
+export const plDate = (d: string) => d.split('-').reverse().join('.');
+export const bikeLabel = (b: Bicycle) => `${b.brand} ${b.model}`;
+export const invalid = (field: string, message: string) => new ServiceError('INVALID', 'Popraw zaznaczone pola.', { [field]: message });
+/** Ustawienia zapisane przed dodaniem nowej sekcji dostają jej wartości początkowe. */
+export const readSettings = async (db: Store): Promise<ShopSettings> => ({ ...DEFAULT_SETTINGS, ...(await db.get('settings', 'shop'))?.data });
+
 /** Wspólne dla wszystkich reguł: uprawnienia, dostęp do roweru, dziennik zmian i powiadomienia. */
 export function createGuards(store: Store, now: () => Date, newId: () => string, channels: Channels = { SMS: false, EMAIL: false }) {
   const requirePermission = (user: User, p: Permission) => {
@@ -20,7 +27,8 @@ export function createGuards(store: Store, now: () => Date, newId: () => string,
   };
   return {
     requirePermission,
-    today: () => now().toISOString().slice(0, 10),
+    /** Dzień w czasie serwisu, a nie UTC: tuż po północy byłby jeszcze wczorajszy. */
+    today: () => shopDay(now()),
     /** Cudzy rower daje ten sam błąd co nieistniejący, żeby nie ujawniać, że istnieje. */
     async bicycleFor(user: User, bicycleId: string, db: Store = store): Promise<Bicycle> {
       requirePermission(user, 'bike:read');

@@ -4,16 +4,19 @@ import type { BikeRepository } from '../data/repository';
 import type { BicycleOverview, Permission, Session } from '../domain/entities';
 import type { Notify, SaveFile } from '../ui/context';
 
-export const VIEWS = { bike: 'rower', estimates: 'kosztorysy', passport: 'paszport', loyalty: 'karta', clients: 'klienci', shop: 'serwis' } as const;
+export const VIEWS = { bike: 'rower', calendar: 'kalendarz', estimates: 'kosztorysy', passport: 'paszport', loyalty: 'karta', clients: 'klienci', shop: 'serwis' } as const;
 export type View = keyof typeof VIEWS;
 
+/** Co widok ma od razu otworzyć po przejściu z innego ekranu. */
+export type Intent = 'book' | 'receive' | 'cards';
 export interface AppData {
   repository: BikeRepository; session: Session; overview: BicycleOverview; demo: boolean;
   can(p: Permission): boolean;
   /** Rośnie po każdym zapisie i odświeża zapytania. */
   version: number; refresh(): void;
   notify: Notify; saveFile: SaveFile;
-  open(view: View, options?: { bicycleId?: string; componentId?: string }): void;
+  intent: Intent | null;
+  open(view: View, options?: { bicycleId?: string; componentId?: string; intent?: Intent }): void;
 }
 export const AppContext = createContext<AppData | null>(null);
 export function useApp(): AppData {

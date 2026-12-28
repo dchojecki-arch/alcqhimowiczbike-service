@@ -10,7 +10,8 @@
 | 4. Panele | klient, serwisant, książka PDF, schemat 2D | gotowe |
 | 5. Dopracowanie | telefon, dostępność, testy | gotowe w emulacji |
 | 6. Obsługa klienta | kosztorysy, paszport, gwarancje, karta, powiadomienia, klienci | gotowe lokalnie |
-| 7. Wdrożenie | projekt Supabase, hosting, dostawcy SMS i e-mail | do zrobienia |
+| 7. Praca serwisu | kalendarz, zapisy, karta serwisowa, edycja klientów i rowerów | gotowe lokalnie |
+| 8. Wdrożenie | projekt Supabase, hosting, dostawcy SMS i e-mail | do zrobienia |
 
 ## Do wdrożenia
 
@@ -19,7 +20,7 @@
 3. Prywatny magazyn zdjęć: implementacja `PhotoStorage` i `PhotoFiles` dla Supabase Storage.
 4. Hosting plików i funkcji, na przykład na Vercel. `createHandler` przyjmuje standardowe `Request` i zwraca `Response`. Limit treści żądania na hostingu może być niższy niż rozmiar zdjęcia, więc zdjęcia mogą wymagać bezpośredniego wysyłania do magazynu.
 5. Limit żądań na adres IP po stronie hostingu. Aplikacja blokuje konto na 15 minut po 5 nieudanych próbach, ale nie ogranicza ruchu z jednego adresu.
-6. Proces działający stale albo zadanie cykliczne: kolejka SMS i e-mail oraz przypomnienia działają w `server/index.ts`, więc hosting samych funkcji wymaga osobnego wyzwalania.
+6. Proces działający stale albo zadanie cykliczne: kolejka SMS i e-mail oraz przypomnienia (o przeglądach i wizytach, od 9 do 19 czasu polskiego) działają w `server/index.ts`, więc hosting samych funkcji wymaga osobnego wyzwalania.
 
 ## Ryzyka
 

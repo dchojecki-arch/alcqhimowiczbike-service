@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import {
-  bicycleComponentSchema, bicycleModelSchema, bicycleOverviewSchema, componentDetailsSchema, componentSummarySchema, historyItemSchema, issueSchema, photoSchema,
+  bicycleComponentSchema, bicycleModelSchema, bicycleSchema, bicycleOverviewSchema, componentDetailsSchema, componentSummarySchema, historyItemSchema, issueSchema, photoSchema,
   recommendationSchema, serviceBookSchema, serviceHistorySchema, serviceOrderSchema, sessionSchema, type User,
 } from '../domain/entities';
 import {
-  accessSchema, channelsSchema, deliveryViewSchema, customerRowSchema, estimateSchema, inspectionSchema, loyaltyCardSchema, notificationSchema, passportSchema, shopSettingsSchema, warrantyViewSchema,
+  accessSchema, channelsSchema, deliveryViewSchema, customerDetailsSchema, customerRowSchema, estimateSchema, inspectionSchema, loyaltyCardSchema, notificationSchema, passportSchema, shopSettingsSchema, warrantyViewSchema,
 } from '../domain/shop';
+import { appointmentSchema, appointmentViewSchema, bookingDaySchema, intakeSchema, repairStateSchema, serviceCardSchema, serviceCardViewSchema } from '../domain/workshop';
 import type { BikeService } from '../backend/bikeService';
 
 /** Wspólny kontrakt klienta i serwera: metoda, ścieżka, schemat odpowiedzi, wywołanie reguł. */
@@ -46,7 +47,20 @@ export const ROUTES = {
   markNotificationsRead: { method: 'POST', path: '/notifications/read', response: z.array(notificationSchema), run: (s, u) => s.markNotificationsRead(u) },
   sendMessage: { method: 'POST', path: '/messages', response: z.object({ ok: z.literal(true) }), run: (s, u, _p, b) => s.sendMessage(u, b) },
   getChannels: { method: 'GET', path: '/channels', response: channelsSchema, run: async (s, u) => s.getChannels(u) },
-  saveContact: { method: 'POST', path: '/customers/contact', response: z.object({ ok: z.literal(true) }), run: (s, u, _p, b) => s.saveContact(u, b) },
+  saveCustomer: { method: 'POST', path: '/customers', response: z.object({ ok: z.literal(true) }), run: (s, u, _p, b) => s.saveCustomer(u, b) },
+  getCustomer: { method: 'GET', path: '/customers/:customerId', response: customerDetailsSchema, run: (s, u, p) => s.getCustomer(u, p.customerId!) },
+  updateBicycle: { method: 'POST', path: '/bicycles/update', response: bicycleSchema, run: (s, u, _p, b) => s.updateBicycle(u, b) },
+  listBookingDays: { method: 'GET', path: '/booking-days', response: z.array(bookingDaySchema), run: (s, u) => s.listBookingDays(u) },
+  listAppointments: { method: 'GET', path: '/appointments/:from/:to', response: z.array(appointmentViewSchema), run: (s, u, p) => s.listAppointments(u, p) },
+  saveAppointment: { method: 'POST', path: '/appointments', response: appointmentSchema, run: (s, u, _p, b) => s.saveAppointment(u, b) },
+  cancelAppointment: { method: 'POST', path: '/appointments/cancel', response: appointmentSchema, run: (s, u, _p, b) => s.cancelAppointment(u, b) },
+  listServiceCards: { method: 'GET', path: '/service-cards', response: z.array(serviceCardViewSchema), run: (s, u) => s.listServiceCards(u) },
+  listRepairs: { method: 'GET', path: '/repairs', response: z.array(repairStateSchema), run: (s, u) => s.listRepairs(u) },
+  getIntake: { method: 'GET', path: '/bicycles/:bicycleId/intake', response: intakeSchema, run: (s, u, p) => s.getIntake(u, p.bicycleId!) },
+  receiveBicycle: { method: 'POST', path: '/service-cards', response: serviceCardSchema, run: (s, u, _p, b) => s.receiveBicycle(u, b) },
+  saveServiceCard: { method: 'POST', path: '/service-cards/update', response: serviceCardSchema, run: (s, u, _p, b) => s.saveServiceCard(u, b) },
+  setCardTask: { method: 'POST', path: '/service-cards/tasks', response: serviceCardSchema, run: (s, u, _p, b) => s.setCardTask(u, b) },
+  setCardStatus: { method: 'POST', path: '/service-cards/status', response: serviceCardSchema, run: (s, u, _p, b) => s.setCardStatus(u, b) },
   listDeliveries: { method: 'GET', path: '/bicycles/:bicycleId/deliveries', response: z.array(deliveryViewSchema), run: (s, u, p) => s.listDeliveries(u, p.bicycleId!) },
   saveComponent: { method: 'POST', path: '/components', response: bicycleComponentSchema, run: (s, u, _p, b) => s.saveComponent(u, b) },
   listCustomers: { method: 'GET', path: '/customers', response: z.array(customerRowSchema), run: (s, u) => s.listCustomers(u) },

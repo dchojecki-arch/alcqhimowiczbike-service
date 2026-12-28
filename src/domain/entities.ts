@@ -17,7 +17,7 @@ export const roleSchema = z.enum(ROLES);
 export type Role = z.infer<typeof roleSchema>;
 
 export const PERMISSIONS = ['bike:read', 'issue:create', 'entry:create', 'entry:correct', 'status:update', 'photo:upload', 'recommendation:manage',
-  'estimate:write', 'estimate:decide', 'component:edit', 'shop:manage'] as const;
+  'estimate:write', 'estimate:decide', 'component:edit', 'shop:manage', 'booking:request', 'workshop:manage'] as const;
 export const permissionSchema = z.enum(PERMISSIONS);
 export type Permission = z.infer<typeof permissionSchema>;
 

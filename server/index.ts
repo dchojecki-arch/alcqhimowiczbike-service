@@ -9,6 +9,7 @@ import { buildDemoSnapshot, demoManifestUrl } from '../src/data/demo';
 import { DEMO_PHOTOS } from '../src/app/demoPhotos';
 import { migrationSql, pgliteClient, postgresClient } from './clients';
 import { DEFAULT_SETTINGS } from '../src/domain/shop';
+import { shopHour } from '../src/domain/workshop';
 import { activeChannels, runDeliveries } from './deliveries';
 import { createHandler } from './handler';
 import { diskPhotos } from './photoFiles';
@@ -27,7 +28,7 @@ async function connect(): Promise<SqlClient> {
   }
   const { PGlite } = await import('@electric-sql/pglite');
   if (dataDir !== ':memory:') await mkdir(dataDir, { recursive: true });
-  const db = await PGlite.create(dataDir === ':memory:' ? undefined : `${dataDir}/pg-3`);
+  const db = await PGlite.create(dataDir === ':memory:' ? undefined : `${dataDir}/pg-4`);
   const ready = await db.query("select 1 from information_schema.schemata where schema_name = 'bike_service'");
   const client = pgliteClient(db);
   if (!ready.rows.length) { await db.exec(await migrationSql()); await importSnapshot(new PostgresStore(client), await buildDemoSnapshot(DEMO_PHOTOS)); }
@@ -43,7 +44,9 @@ const handle = createHandler({ service, auth: createAuth({ store }), secureCooki
 let remindedAt = 0;
 (async function tick(): Promise<void> {
   try {
-    if (Date.now() - remindedAt > 3_600_000) { await service.remindAllInspections(); remindedAt = Date.now(); }
+    // Przypomnienia wychodzą tylko w dzień, żeby SMS nie obudził klienta w nocy.
+    const hour = Number(shopHour(new Date()).slice(0, 2));
+    if (hour >= 9 && hour < 19 && Date.now() - remindedAt > 3_600_000) { await service.remindAllInspections(); await service.remindVisits(); remindedAt = Date.now(); }
     await runDeliveries({ store, senders });
   } catch (e) { console.error(e); }
   setTimeout(() => void tick(), 30_000).unref();

@@ -10,11 +10,12 @@ import { Logo } from '../ui/Logo';
 import { ErrorNote, Skeleton } from '../ui/primitives';
 import { AccountMenu } from './Account';
 import { demoBackend, httpBackend, type AppBackend } from './backend';
-import { AppContext, VIEWS, type AppData, type View } from './context';
+import { AppContext, VIEWS, type AppData, type Intent, type View } from './context';
 import { Landing } from './Landing';
 import { Bell } from './Notifications';
 
 const pages = {
+  calendar: lazy(() => import('./pages/Calendar').then((m) => ({ default: m.CalendarPage }))),
   estimates: lazy(() => import('./pages/Estimates').then((m) => ({ default: m.EstimatesPage }))),
   passport: lazy(() => import('./pages/Passport').then((m) => ({ default: m.PassportPage }))),
   loyalty: lazy(() => import('./pages/Loyalty').then((m) => ({ default: m.LoyaltyPage }))),
@@ -22,7 +23,7 @@ const pages = {
   shop: lazy(() => import('./pages/Shop').then((m) => ({ default: m.ShopPage }))),
 };
 const NAV: [View, string, IconName, Permission?][] = [
-  ['bike', 'Rower', 'bike'], ['estimates', 'Kosztorysy', 'bill'], ['passport', 'Paszport', 'passport'], ['loyalty', 'Karta', 'card'], ['clients', 'Klienci', 'users', 'shop:manage'], ['shop', 'Serwis', 'gear', 'shop:manage'],
+  ['bike', 'Rower', 'bike'], ['calendar', 'Kalendarz', 'calendar'], ['estimates', 'Kosztorysy', 'bill'], ['passport', 'Paszport', 'passport'], ['loyalty', 'Pieczątki', 'card'], ['clients', 'Klienci', 'users', 'shop:manage'], ['shop', 'Serwis', 'gear', 'shop:manage'],
 ];
 
 interface ArtifactRuntime { use(name: 'downloads'): Promise<{ save(file: { filename: string; data: Blob }): Promise<unknown> }> }
@@ -62,6 +63,7 @@ function Shell({ backend, repository, onAgain }: { backend: AppBackend; reposito
   const [picked, setPicked] = useState<string | null>(() => query.get('rower'));
   const [view, setView] = useState(viewFromHash);
   const [part, setPart] = useState<string | undefined>();
+  const [intent, setIntent] = useState<Intent | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: 'info' | 'error'; n: number } | null>(null);
   const notify = useCallback<Notify>((text, tone = 'info') => setToast((t) => ({ text, tone, n: (t?.n ?? 0) + 1 })), []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.tone === 'error' ? 9000 : 4500); return () => clearTimeout(t); }, [toast]);
@@ -72,14 +74,14 @@ function Shell({ backend, repository, onAgain }: { backend: AppBackend; reposito
   useEffect(() => { if (expired) onAgain(); }, [expired, onAgain]);
 
   const go = useCallback((v: View) => { setView(v); if (viewFromHash() !== v) location.hash = VIEWS[v]; }, []);
-  const open = useCallback<AppData['open']>((v, o) => { if (o?.bicycleId) setPicked(o.bicycleId); setPart(o?.componentId); go(v); }, [go]);
+  const open = useCallback<AppData['open']>((v, o) => { if (o?.bicycleId) setPicked(o.bicycleId); setPart(o?.componentId); setIntent(o?.intent ?? null); go(v); }, [go]);
   const current = bikes.data?.find((b) => b.bicycle.id === picked) ?? bikes.data?.[0];
   const s = session.data;
-  const app = useMemo((): AppData | null => s && current ? { repository, session: s, overview: current, demo: Boolean(backend.demo), can: (p) => s.permissions.includes(p), version, refresh, notify, saveFile, open } : null, [s, current, repository, backend, version, refresh, notify, open]);
+  const app = useMemo((): AppData | null => s && current ? { repository, session: s, overview: current, demo: Boolean(backend.demo), can: (p) => s.permissions.includes(p), version, refresh, notify, saveFile, intent, open } : null, [s, current, repository, backend, version, refresh, notify, intent, open]);
   const items = NAV.filter(([, , , p]) => !p || s?.permissions.includes(p));
   const shown = items.some(([v]) => v === view) ? view : 'bike';
   const Page = shown === 'bike' ? null : pages[shown];
-  const waiting = notices.data?.filter((n) => !n.readAt && n.view === 'estimates').length ?? 0;
+  const waiting = (v: View) => (v === 'estimates' || v === 'calendar' ? notices.data?.filter((n) => !n.readAt && n.view === v).length ?? 0 : 0);
   const failed = session.state === 'error' ? session : bikes.state === 'error' ? bikes : null;
   const leave = useCallback(() => { history.replaceState(null, '', location.pathname); onAgain(); }, [onAgain]);
   async function swap(role: 'client' | 'technician') { const d = backend.demo![role]; await backend.account.login(d.login, d.password); onAgain(); }
@@ -96,12 +98,12 @@ function Shell({ backend, repository, onAgain }: { backend: AppBackend; reposito
           {s && <AccountMenu user={s.user} account={backend.account} notify={notify} onLeave={leave} />}
         </div>
       </header>
-      {current && <nav className="views" aria-label="Widoki">{items.map(([v, label, icon]) => <button key={v} type="button" aria-current={v === shown ? 'page' : undefined} onClick={() => { setPart(undefined); go(v); }}><Icon name={icon} /><span>{label}</span>{v === 'estimates' && waiting > 0 && <span className="badge"><span className="sr-only">Nowe: </span>{waiting}</span>}</button>)}</nav>}
+      {current && <nav className="views" aria-label="Widoki">{items.map(([v, label, icon]) => <button key={v} type="button" aria-current={v === shown ? 'page' : undefined} onClick={() => { setPart(undefined); setIntent(null); go(v); }}><Icon name={icon} /><span>{label}</span>{waiting(v) > 0 && <span className="badge"><span className="sr-only">Nowe: </span>{waiting(v)}</span>}</button>)}</nav>}
       <main>
         {failed?.error && !expired && <div className="explorer-message"><ErrorNote error={failed.error} onRetry={failed.retry} /></div>}
         {bikes.data?.length === 0 && <div className="explorer-message"><div className="note"><p className="note-title">Nie masz jeszcze rowerów</p><p>Serwis doda rower przy pierwszej wizycie.</p></div></div>}
         {app && !Page && <BicycleExplorer key={`${app.overview.bicycle.id}/${part ?? ''}`} repository={repository} session={app.session} bicycleId={app.overview.bicycle.id} saveFile={saveFile} demo={app.demo} initialComponentId={part} onChange={refresh} />}
-        {app && Page && <Suspense fallback={<div className="page"><div className="page-inner"><Skeleton lines={6} /></div></div>}><Page key={shown === 'clients' || shown === 'shop' ? shown : `${shown}/${app.overview.bicycle.id}`} /></Suspense>}
+        {app && Page && <Suspense fallback={<div className="page"><div className="page-inner"><Skeleton lines={6} /></div></div>}><Page key={shown === 'clients' || shown === 'shop' || shown === 'calendar' ? shown : `${shown}/${app.overview.bicycle.id}`} /></Suspense>}
         <div className="toast-region" role="status" aria-live="polite">{toast && <div key={toast.n} className="toast glass" data-tone={toast.tone}>{toast.text}<button type="button" className="icon-button" aria-label="Zamknij komunikat" onClick={() => setToast(null)}><Icon name="close" size={16} /></button></div>}</div>
       </main>
     </div>

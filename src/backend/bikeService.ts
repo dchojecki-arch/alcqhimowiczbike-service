@@ -10,6 +10,7 @@ import { ServiceError } from './errors';
 import { createGuards, parse } from './guards';
 import { canAccessBicycle, permissionsFor } from './permissions';
 import { createShopService } from './shopService';
+import { createWorkshopService } from './workshopService';
 import type { Store } from './store';
 
 export interface PhotoStorage {
@@ -154,6 +155,7 @@ export function createBikeService({ store, photos = inlinePhotoStorage, now = ()
 
   return {
     ...createShopService({ store, now, newId, guards, passwordIterations }),
+    ...createWorkshopService({ store, now, newId, guards }),
 
     getSession(user: User): Session {
       return { user, permissions: permissionsFor(user.role) };
@@ -243,8 +245,7 @@ export function createBikeService({ store, photos = inlinePhotoStorage, now = ()
         const bicycle = await bicycleFor(user, input.bicycleId, tx);
         const component = await componentRow(input.bicycleId, input.componentId, tx);
         if (!requireRegistryEntry(input.componentId).serviceable) throw new ServiceError('INVALID', 'Ta część nie podlega serwisowi.');
-        const today = now().toISOString().slice(0, 10);
-        if (input.serviceDate > addDays(today, 1)) throw new ServiceError('INVALID', 'Popraw zaznaczone pola.', { serviceDate: 'Data nie może być z przyszłości.' });
+        if (input.serviceDate > guards.today()) throw new ServiceError('INVALID', 'Popraw zaznaczone pola.', { serviceDate: 'Data nie może być z przyszłości.' });
         await assertOrder(tx, input.bicycleId, input.serviceOrderId);
         await assertMileage(tx, input.bicycleId, input.serviceDate, input.mileage, null);
 
@@ -288,7 +289,7 @@ export function createBikeService({ store, photos = inlinePhotoStorage, now = ()
         const changes = Object.fromEntries(Object.entries(input.changes).filter(([k, v]) => v !== undefined && v !== old[k as keyof ServiceHistoryEntry]));
         if (!Object.keys(changes).length) throw new ServiceError('INVALID', 'Korekta niczego nie zmienia.');
         const next: ServiceHistoryEntry = { ...old, ...changes, id: newId(), revision: old.revision + 1, supersedesId: old.id, correctionReason: input.reason, technicianId: user.id, technicianName: user.name, createdAt: now().toISOString(), approvedAt: now().toISOString() };
-        if (next.serviceDate > addDays(now().toISOString().slice(0, 10), 1)) throw new ServiceError('INVALID', 'Popraw zaznaczone pola.', { serviceDate: 'Data nie może być z przyszłości.' });
+        if (next.serviceDate > guards.today()) throw new ServiceError('INVALID', 'Popraw zaznaczone pola.', { serviceDate: 'Data nie może być z przyszłości.' });
         await assertMileage(tx, old.bicycleId, next.serviceDate, next.mileage, old.id);
         await tx.insert('history', next);
         const rows = await tx.find('history', { bicycleId: old.bicycleId, componentId: old.componentId });
@@ -314,7 +315,7 @@ export function createBikeService({ store, photos = inlinePhotoStorage, now = ()
         if (component.status === input.status) throw new ServiceError('INVALID', 'Część ma już ten status.');
         const stamp = now().toISOString();
         const entry: ServiceHistoryEntry = {
-          id: newId(), bicycleId: input.bicycleId, componentId: input.componentId, serviceOrderId: null, serviceDate: stamp.slice(0, 10), serviceType: 'STATUS_CHANGE',
+          id: newId(), bicycleId: input.bicycleId, componentId: input.componentId, serviceOrderId: null, serviceDate: guards.today(), serviceType: 'STATUS_CHANGE',
           description: input.reason, mileage: bicycle.mileage, technicianId: user.id, technicianName: user.name, statusBefore: component.status, statusAfter: input.status,
           cost: null, replacedParts: [], documentUrl: null, approvedAt: stamp, createdAt: stamp, revision: 1, supersedesId: null, correctionReason: null,
         };
@@ -386,10 +387,6 @@ export function createBikeService({ store, photos = inlinePhotoStorage, now = ()
     if (km < min) throw new ServiceError('INVALID', 'Popraw zaznaczone pola.', { mileage: `Wcześniejszy wpis ma już przebieg ${min} km.` });
     if (km > max) throw new ServiceError('INVALID', 'Popraw zaznaczone pola.', { mileage: `Późniejszy wpis ma przebieg ${max} km.` });
   }
-}
-
-function addDays(date: string, days: number) {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 export type BikeService = ReturnType<typeof createBikeService>;

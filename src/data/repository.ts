@@ -1,12 +1,15 @@
 import type {
-  BicycleComponent, BicycleModel, BicycleOverview, ComponentDetails, ComponentIssue, ComponentPhoto, ComponentRecommendation, ComponentSummary,
+  Bicycle, BicycleComponent, BicycleModel, BicycleOverview, ComponentDetails, ComponentIssue, ComponentPhoto, ComponentRecommendation, ComponentSummary,
   CorrectEntryInput, CreateEntryInput, HistoryItem, ReportIssueInput, ServiceBook, ServiceHistoryEntry, ServiceOrder, Session, UpdateStatusInput, UploadPhotoInput,
 } from '../domain/entities';
 
 import type {
-  Access, AddWarrantyInput, ChangePasswordInput, Channels, ContactInput, DeliveryView, CompleteInspectionInput, CreateBicycleInput, CustomerRow, DecideEstimateInput, Estimate, LoyaltyCard, LoyaltyInput, MessageInput, Notification,
-  Passport, SaveComponentInput, SaveEstimateInput, ShopInfo, ShopSettings, WarrantyInspection, WarrantyView,
+  Access, AddWarrantyInput, ChangePasswordInput, Channels, DeliveryView, CompleteInspectionInput, CreateBicycleInput, CustomerDetails, CustomerRow, DecideEstimateInput, Estimate, LoyaltyCard, LoyaltyInput, MessageInput, Notification,
+  Passport, SaveComponentInput, SaveCustomerInput, SaveEstimateInput, ShopInfo, ShopSettings, UpdateBicycleInput, WarrantyInspection, WarrantyView,
 } from '../domain/shop';
+import type {
+  Appointment, AppointmentView, BookingDay, CancelAppointmentInput, Intake, ReceiveBicycleInput, RepairState, SaveAppointmentInput, SaveCardInput, ServiceCard, ServiceCardView, SetCardStatusInput, SetTaskInput,
+} from '../domain/workshop';
 
 /** Logowanie i dane widoczne przed zalogowaniem. */
 export interface AccountClient {
@@ -55,7 +58,20 @@ export interface BikeRepository {
   markNotificationsRead(): Promise<Notification[]>;
   sendMessage(input: MessageInput): Promise<{ ok: true }>;
   getChannels(): Promise<Channels>;
-  saveContact(input: ContactInput): Promise<{ ok: true }>;
+  saveCustomer(input: SaveCustomerInput): Promise<{ ok: true }>;
+  getCustomer(customerId: string): Promise<CustomerDetails>;
+  updateBicycle(input: UpdateBicycleInput): Promise<Bicycle>;
+  listBookingDays(): Promise<BookingDay[]>;
+  listAppointments(from: string, to: string): Promise<AppointmentView[]>;
+  saveAppointment(input: SaveAppointmentInput): Promise<Appointment>;
+  cancelAppointment(input: CancelAppointmentInput): Promise<Appointment>;
+  listServiceCards(): Promise<ServiceCardView[]>;
+  listRepairs(): Promise<RepairState[]>;
+  getIntake(bicycleId: string): Promise<Intake>;
+  receiveBicycle(input: ReceiveBicycleInput): Promise<ServiceCard>;
+  saveServiceCard(input: SaveCardInput): Promise<ServiceCard>;
+  setCardTask(input: SetTaskInput): Promise<ServiceCard>;
+  setCardStatus(input: SetCardStatusInput): Promise<ServiceCard>;
   listDeliveries(bicycleId: string): Promise<DeliveryView[]>;
   saveComponent(input: SaveComponentInput): Promise<BicycleComponent>;
   listCustomers(): Promise<CustomerRow[]>;

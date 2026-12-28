@@ -1,15 +1,16 @@
 # Bike Service OS
 
-Aplikacja serwisu rowerowego. Klient loguje się numerem roweru i hasłem, a potem widzi model 3D swojego roweru, historię serwisów, kosztorysy, paszport roweru i kartę lojalnościową. Serwisant prowadzi te dane w tym samym interfejsie, a różnice wynikają z uprawnień.
+Aplikacja serwisu rowerowego. Klient loguje się numerem roweru i hasłem, a potem widzi model 3D swojego roweru, historię serwisów, kosztorysy, terminy, paszport roweru i kartę lojalnościową. Serwisant prowadzi te dane w tym samym interfejsie, a różnice wynikają z uprawnień.
 
 | Widok | Klient | Serwisant |
 | --- | --- | --- |
 | Przed logowaniem | marki, systemy e-bike, usługi, kontakt | to samo |
 | Rower | model 3D, historia części, zgłoszenie problemu | wpisy, korekty, edycja i dodawanie części |
+| Kalendarz | prosi o termin, odwołuje, widzi stan naprawy | plan tygodnia, przyjęcie roweru, karty serwisowe z listą zadań |
 | Kosztorysy | akceptuje lub odrzuca | diagnoza, lista pozycji, wysyłka, zakończenie |
 | Paszport | gwarancja, przeglądy, PDF do sprzedaży | dodaje gwarancję i zapisuje przeglądy |
-| Karta | pieczątki i nagrody | poprawia stan, wydaje nagrodę |
-| Klienci, Serwis | brak dostępu | nowe rowery, hasła, kontakt, wiadomości, ustawienia |
+| Pieczątki | karta lojalnościowa i nagrody | poprawia stan, wydaje nagrodę |
+| Klienci, Serwis | brak dostępu | dane klientów i rowerów, hasła, wiadomości, ustawienia i zasady zapisów |
 
 Modele 3D: rower szosowy, gravelowy, górski sztywny, górski full, trekkingowy, miejski i elektryczny. Są poglądowe i nie przedstawiają żadnej marki.
 

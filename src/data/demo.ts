@@ -7,6 +7,7 @@ import { createAuth } from '../backend/auth';
 import { createBikeService, type PhotoStorage } from '../backend/bikeService';
 import { hashPassword } from '../backend/passwords';
 import { DEFAULT_SETTINGS } from '../domain/shop';
+import { addDays, DEFAULT_BOOKING, shopDay, slotsFor } from '../domain/workshop';
 import { emptySnapshot, MemoryStore, type Snapshot } from '../backend/store';
 import type { Bicycle, BicycleComponent, ReplacedPart, ServiceOrder, ServiceType, User } from '../domain/entities';
 import { COMPONENT_REGISTRY, isStandardPart, TYPICAL_PARTS } from '../domain/registry';
@@ -125,7 +126,8 @@ const ORDERS: [string, string, string, string, 'OPEN' | 'CLOSED'][] = [
 
 export interface DemoPhoto { componentId: string; bicycleId: string; date: string; category: 'BEFORE' | 'DURING' | 'AFTER' | 'DAMAGE' | 'REPLACED_PART'; description: string; url: string; thumb: string }
 
-export async function buildDemoSnapshot(photos: DemoPhoto[] = []): Promise<Snapshot> {
+/** Kalendarz układa się wokół podanego dnia, żeby w wersji demonstracyjnej zawsze coś się działo. */
+export async function buildDemoSnapshot(photos: DemoPhoto[] = [], today = new Date()): Promise<Snapshot> {
   const snap = emptySnapshot();
   snap.users = [...Object.values(DEMO_USERS), PIOTR];
   const changedAt = '2026-01-05T09:00:00.000Z';
@@ -146,7 +148,7 @@ export async function buildDemoSnapshot(photos: DemoPhoto[] = []): Promise<Snaps
   }
 
   const store = new MemoryStore(snap);
-  let clock = new Date();
+  let clock = today;
   let n = 0;
   const service = createBikeService({ store, now: () => clock, newId: () => `demo_${++n}`, passwordIterations: DEMO_ITERATIONS, resolveManifestUrl: () => null });
   for (const [bicycleId, steps] of Object.entries(HISTORY))
@@ -161,6 +163,7 @@ export async function buildDemoSnapshot(photos: DemoPhoto[] = []): Promise<Snaps
   await service.reportIssue(DEMO_USERS.client, { bicycleId: 'bic_mtb', componentId: 'chain', kind: 'NOISE', description: 'Napęd głośno pracuje na dwóch największych koronkach.' });
 
   await addCustomerService(service, (iso) => { clock = new Date(iso); });
+  await addWorkshop(service, shopDay(today), (iso) => { clock = new Date(iso); });
 
   const out = store.snapshot();
   for (const x of out.notifications) if (x.createdAt < '2026-12-15') x.readAt = x.createdAt;
@@ -207,6 +210,29 @@ async function addCustomerService(s: Service, at: (iso: string) => void) {
   await s.sendEstimate(tech, { id: mtb.id });
   at('2026-12-16T10:20:00Z');
   for (const note of ['Serwis dolnych goleni', 'Wymiana łożysk piasty', 'Duży serwis roweru miejskiego']) await s.changeLoyalty(tech, { bicycleId: 'bic_mtb', action: 'STAMP', note });
+}
+
+/** Wizyty na najbliższe dni otwarcia i trzy rowery, które już stoją w serwisie. */
+async function addWorkshop(s: Service, today: string, at: (iso: string) => void) {
+  const tech = DEMO_USERS.technician;
+  const open = Array.from({ length: 30 }, (_, i) => addDays(today, i + 1)).filter((d) => slotsFor(DEFAULT_BOOKING, d).length);
+  const receive = async (daysAgo: number, bicycleId: string, facts: { request: string; accessories: string; note: string; promisedOn: string | null }, extra: string[]) => {
+    at(`${addDays(today, -daysAgo)}T06:30:00Z`);
+    const { hints, mileage } = await s.getIntake(tech, bicycleId);
+    return s.receiveBicycle(tech, { bicycleId, appointmentId: null, mileage, ...facts, tasks: [...hints.map(({ text, componentId }) => ({ id: null, text, componentId })), ...extra.map((text) => ({ id: null, text, componentId: null }))] });
+  };
+  const eb = await receive(3, 'bic_ebike', { request: 'Napęd głośno pracuje pod górę.', accessories: 'Ładowarka, kluczyk do akumulatora', note: 'Zadzwonić przed odbiorem.', promisedOn: open[0]! }, ['Jazda próbna']);
+  await s.setCardTask(tech, { cardId: eb.id, taskId: eb.tasks[0]!.id, done: true });
+  const full = await receive(2, 'bic_full', { request: 'Stuka tylne zawieszenie.', accessories: '', note: 'Komplet łożysk zamówiony.', promisedOn: open[2]! }, []);
+  await s.setCardStatus(tech, { id: full.id, status: 'WAITING' });
+  const old = await receive(4, 'bic_nomodel', { request: 'Przegląd przed zimą.', accessories: 'Zapięcie', note: '', promisedOn: today }, ['Nasmarować napęd', 'Dopompować koła']);
+  for (const t of old.tasks) await s.setCardTask(tech, { cardId: old.id, taskId: t.id, done: true });
+  await s.setCardStatus(tech, { id: old.id, status: 'READY' });
+  at(`${addDays(today, -1)}T10:00:00Z`);
+  const visit = (user: User, bicycleId: string, day: string, hour: string, service: string, note = '') => s.saveAppointment(user, { id: null, bicycleId, day, hour, service, note });
+  await visit(tech, 'bic_road', open[0]!, slotsFor(DEFAULT_BOOKING, open[0]!)[1]!, 'Duży serwis', 'Sprawdzić luz sterów.');
+  await visit(tech, 'bic_trek', open[1]!, slotsFor(DEFAULT_BOOKING, open[1]!)[0]!, 'Mały serwis');
+  await visit(PIOTR, 'bic_gravel', open[1]!, slotsFor(DEFAULT_BOOKING, open[1]!)[3]!, 'Mały serwis', 'Tylne koło znów bije.');
 }
 
 export const demoManifestUrl = (base: string) => (model3DId: string) => `${base}models/bicycles/${encodeURIComponent(model3DId)}/manifest.json`;

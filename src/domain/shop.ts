@@ -1,7 +1,8 @@
 /** Obsługa klienta: kosztorysy, gwarancje, karta lojalnościowa, powiadomienia, paszport i ustawienia serwisu. */
 import { z } from 'zod';
-import { bicycleSchema, bicycleTypeSchema, id, isoDate, mileage, money, replacedPartSchema, serviceTypeSchema, timestamp } from './entities';
+import { bicycleSchema, bicycleTypeSchema, customerSchema, id, isoDate, mileage, money, replacedPartSchema, serviceTypeSchema, timestamp } from './entities';
 import { componentStatusSchema } from './status';
+import { bookingRulesSchema, CARD_STATUSES, DEFAULT_BOOKING } from './workshop';
 
 const text = (max: number, min = 1, message = 'Uzupełnij to pole') => z.string().trim().min(min, message).max(max);
 const optional = (max: number) => z.string().trim().max(max).nullable();
@@ -104,7 +105,7 @@ export type LoyaltyInput = z.infer<typeof loyaltyInput>;
 
 export const notificationSchema = z.object({
   id, /** Klient, do którego trafia powiadomienie. Null oznacza serwis. */ customerId: id.nullable(),
-  bicycleId: id.nullable(), view: z.enum(['bike', 'estimates', 'passport', 'loyalty']),
+  bicycleId: id.nullable(), view: z.enum(['bike', 'estimates', 'passport', 'loyalty', 'calendar']),
   title: z.string(), body: z.string(), createdAt: timestamp, readAt: timestamp.nullable(),
 });
 export type Notification = z.infer<typeof notificationSchema>;
@@ -130,8 +131,8 @@ export type DeliveryView = z.infer<typeof deliveryViewSchema>;
 
 const phone = z.string().trim().transform((s) => s.replace(/[\s()-]/g, '').replace(/^00/, '+').replace(/^(?=\d{9}$)/, '+48')).pipe(z.string().regex(/^\+\d{9,15}$/, 'Podaj numer, na przykład 600 100 200')).nullable();
 const email = z.string().trim().pipe(z.email('Sprawdź adres e-mail').max(200)).nullable();
-export const contactInput = z.object({ bicycleId: id, phone, email });
-export type ContactInput = z.input<typeof contactInput>;
+export const saveCustomerInput = z.object({ id, name: text(120, 2, 'Podaj imię i nazwisko klienta'), phone, email });
+export type SaveCustomerInput = z.input<typeof saveCustomerInput>;
 
 /* ---- Paszport: bez danych klienta, serwisanta, kosztów i numeru do logowania ---- */
 
@@ -157,16 +158,31 @@ export const saveComponentInput = z.object({
 });
 export type SaveComponentInput = z.infer<typeof saveComponentInput>;
 
+const bikeFacts = {
+  brand: text(80, 1, 'Podaj markę'), model: text(80, 1, 'Podaj model'), type: bicycleTypeSchema,
+  year: z.number().int().min(1950, 'Sprawdź rok').max(2100, 'Sprawdź rok').nullable(), serialNumber: optional(80), frameNumber: optional(80), mileage,
+};
+export const updateBicycleInput = z.object({ id, ...bikeFacts });
+export type UpdateBicycleInput = z.infer<typeof updateBicycleInput>;
 export const createBicycleInput = z.object({
   /** Istniejący klient albo null, gdy tworzymy nowego. */
   customerId: id.nullable(), customerName: z.string().trim().max(120), customerPhone: phone, customerEmail: email,
-  brand: text(80, 1, 'Podaj markę'), model: text(80, 1, 'Podaj model'), type: bicycleTypeSchema,
-  year: z.number().int().min(1950, 'Sprawdź rok').max(2100, 'Sprawdź rok').nullable(), serialNumber: optional(80), frameNumber: optional(80), mileage,
+  ...bikeFacts,
   optionalParts: z.array(id).max(60),
 }).superRefine((v, ctx) => { if (!v.customerId && v.customerName.length < 2) ctx.addIssue({ code: 'custom', path: ['customerName'], message: 'Podaj imię i nazwisko klienta' }); });
 export type CreateBicycleInput = z.input<typeof createBicycleInput>;
 export const customerRowSchema = z.object({ id, name: z.string(), phone: z.string().nullable(), email: z.string().nullable(), bikes: z.array(z.object({ id, label: z.string(), number: z.string() })) });
 export type CustomerRow = z.infer<typeof customerRowSchema>;
+/** Rower na karcie klienta: dane do edycji i to, co wymaga reakcji serwisu. */
+export const customerBikeSchema = bicycleSchema.extend({
+  openIssues: z.number().int(), partsToCheck: z.number().int(), openEstimates: z.number().int(), lastServiceOn: isoDate.nullable(),
+  nextVisit: z.object({ day: isoDate, hour: z.string() }).nullable(), activeCard: z.object({ number: z.string(), status: z.enum(CARD_STATUSES) }).nullable(),
+  /** Rodzaj można poprawić tylko przed pierwszym wpisem, bo zależy od niego lista części. */
+  typeEditable: z.boolean(),
+});
+export type CustomerBike = z.infer<typeof customerBikeSchema>;
+export const customerDetailsSchema = customerSchema.extend({ bikes: z.array(customerBikeSchema) });
+export type CustomerDetails = z.infer<typeof customerDetailsSchema>;
 /** Hasło wraca tylko raz, zaraz po wygenerowaniu. W bazie zostaje wyłącznie jego skrót. */
 export const accessSchema = z.object({ bicycleId: id, number: z.string(), password: z.string().nullable(), customerName: z.string() });
 export type Access = z.infer<typeof accessSchema>;
@@ -184,7 +200,7 @@ export const shopInfoSchema = z.object({
   services: z.array(z.object({ name: text(80), description: z.string().trim().max(300) })).max(30),
 });
 export type ShopInfo = z.infer<typeof shopInfoSchema>;
-export const shopSettingsSchema = z.object({ info: shopInfoSchema, loyalty: loyaltyRulesSchema });
+export const shopSettingsSchema = z.object({ info: shopInfoSchema, loyalty: loyaltyRulesSchema, booking: bookingRulesSchema });
 export type ShopSettings = z.infer<typeof shopSettingsSchema>;
 /** Ustawienia początkowe. Marki i systemy podał właściciel, a kontakt i pakiety pochodzą ze strony alchimowiczbike.pl/serwis. Zmienia je panel „Serwis”. */
 export const DEFAULT_SETTINGS: ShopSettings = {
@@ -205,6 +221,7 @@ export const DEFAULT_SETTINGS: ShopSettings = {
   },
   // Zasady podane przez właściciela: robocizna powyżej 250 zł albo części powyżej 500 zł, a za 8 pieczątek rabat 200 zł.
   loyalty: { enabled: true, stampsRequired: 8, reward: 'Rabat 200 zł', labourOver: 25000, partsOver: 50000 },
+  booking: DEFAULT_BOOKING,
 };
 
 /* ---- Logowanie ---- */

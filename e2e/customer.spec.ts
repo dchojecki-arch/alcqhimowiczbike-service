@@ -57,7 +57,7 @@ test('kosztorys: serwisant wysyła, klient akceptuje, serwisant kończy, a karta
   await expect(card).toContainText('Proszę o telefon.');
   await card.getByRole('button', { name: 'Zakończ naprawę' }).click();
   await expect(card).toContainText('Naprawa zakończona');
-  await view(page, 'Karta');
+  await view(page, 'Pieczątki');
   await expect(page.locator('.loyalty-score')).toHaveText('4 z 8');
   await expect(page.getByText('Naprawa K/2026/0004')).toBeVisible();
 });
@@ -108,7 +108,7 @@ test('serwisant zapisuje przegląd gwarancyjny i dodaje gwarancję', async ({ pa
 
 test('serwisant dodaje nowego klienta z rowerem, a wydane dane pozwalają się zalogować', async ({ page }) => {
   await open(page, `${technician}#klienci`, false);
-  await page.getByRole('button', { name: 'Dodaj rower' }).click();
+  await page.getByRole('button', { name: 'Nowy klient' }).click();
   const form = page.getByRole('form', { name: 'Nowy rower' });
   await form.getByLabel('Imię i nazwisko').fill('Ewa Testowa');
   await form.getByLabel('Telefon (niewymagany)').fill('600 100 200');
@@ -121,7 +121,7 @@ test('serwisant dodaje nowego klienta z rowerem, a wydane dane pozwalają się z
   const password = await access.getByTestId('password').innerText();
   expect(number).toMatch(/^BK-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
   await access.getByRole('button', { name: 'Gotowe' }).click();
-  await expect(page.getByLabel('Telefon')).toHaveValue('+48600100200');
+  await expect(page.getByRole('region', { name: 'Wybrany klient' }).getByRole('link', { name: '+48600100200' })).toBeVisible();
   await page.getByLabel('Tytuł').fill('Rower dodany');
   await page.getByLabel('Treść').fill('Zapraszamy na przegląd zerowy.');
   await expect(page.getByText('SMS i e-mail nie wyjdą.')).toBeVisible();
@@ -163,7 +163,7 @@ test('ustawienia serwisu zmieniają ekran przed logowaniem i zasady karty', asyn
   await page.getByLabel('Liczba pieczątek do nagrody').fill('3');
   await page.getByRole('button', { name: 'Zapisz ustawienia' }).click();
   await expect(page.getByText('Ustawienia zapisane.')).toBeVisible();
-  await view(page, 'Karta');
+  await view(page, 'Pieczątki');
   await page.getByRole('button', { name: 'Wydaj nagrodę' }).click();
   await expect(page.locator('.loyalty-score')).toHaveText('0 z 3');
   await page.getByRole('button', { name: 'Konto' }).click();
@@ -173,7 +173,7 @@ test('ustawienia serwisu zmieniają ekran przed logowaniem i zasady karty', asyn
 
 test('klient nie ma narzędzi serwisanta', async ({ page }) => {
   await open(page, '?rola=klient#klienci', false);
-  await expect(page.getByRole('navigation', { name: 'Widoki' }).getByRole('button')).toHaveCount(4);
+  await expect(page.getByRole('navigation', { name: 'Widoki' }).getByRole('button')).toHaveCount(5);
   await expect(page.locator('.explorer')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Dodaj część' })).toHaveCount(0);
   await view(page, 'Kosztorysy');

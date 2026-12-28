@@ -34,6 +34,11 @@ const COLUMNS: { [T in TableName]: Columns<Tables[T]> } = {
   notifications: { id: 'text', customerId: 'text', bicycleId: 'text', view: 'text', title: 'text', body: 'text', createdAt: 'time', readAt: 'time' },
   deliveries: { id: 'text', notificationId: 'text', customerId: 'text', channel: 'text', recipient: 'text', status: 'text', attempts: 'text', error: 'text', createdAt: 'time', updatedAt: 'time' },
   settings: { id: 'text', data: 'json' },
+  appointments: { id: 'text', bicycleId: 'text', service: 'text', note: 'text', day: 'date', hour: 'text', status: 'text', reason: 'text', createdById: 'text', createdAt: 'time' },
+  serviceCards: {
+    id: 'text', bicycleId: 'text', number: 'text', appointmentId: 'text', serviceOrderId: 'text', status: 'text', receivedOn: 'date', promisedOn: 'date', mileage: 'text',
+    request: 'text', accessories: 'text', note: 'text', tasks: 'json', technicianId: 'text', technicianName: 'text', createdAt: 'time', readyAt: 'time', releasedAt: 'time',
+  },
   credentials: { id: 'text', login: 'text', passwordHash: 'text', changedAt: 'time' },
   sessions: { id: 'text', userId: 'text', expiresAt: 'time' },
   loginAttempts: { id: 'text', failures: 'text', lastAt: 'time' },
@@ -84,6 +89,7 @@ export class PostgresStore implements Store {
     const rows = await this.db.query(`update ${tableName(table)} set ${c.map((x, i) => `${x.name} = $${i + 2}${x.cast}`).join(', ')} where id = $1 returning id`, [id, ...c.map((x) => x.value)]);
     if (!rows.length) throw new Error(`Brak wiersza ${table}/${id}`);
   }
+  async removeComponent(id: string) { await this.db.query('delete from bike_service.components where id = $1', [id]); }
   /** Dwa równoległe zapisy do tej samej części nie mogą się nadpisać: baza odrzuca jeden, a my go powtarzamy. */
   async transaction<R>(work: (tx: Store) => Promise<R>): Promise<R> {
     if (this.inTransaction) return work(this);
@@ -98,7 +104,7 @@ export class PostgresStore implements Store {
   }
 }
 
-const ORDER: TableName[] = ['customers', 'users', 'bicycles', 'components', 'orders', 'history', 'photos', 'recommendations', 'issues', 'audit', 'estimates', 'warranties', 'inspections', 'loyaltyEvents', 'notifications', 'deliveries', 'settings', 'credentials', 'sessions', 'loginAttempts'];
+const ORDER: TableName[] = ['customers', 'users', 'bicycles', 'components', 'orders', 'history', 'photos', 'recommendations', 'issues', 'audit', 'estimates', 'warranties', 'inspections', 'loyaltyEvents', 'notifications', 'deliveries', 'settings', 'appointments', 'serviceCards', 'credentials', 'sessions', 'loginAttempts'];
 /** Zapisuje komplet danych, na przykład demonstracyjnych, do pustej bazy. */
 export async function importSnapshot(store: Store, snapshot: Snapshot) {
   await store.transaction(async (tx) => { for (const t of ORDER) for (const row of snapshot[t]) await tx.insert(t, row as never); });

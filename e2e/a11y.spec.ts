@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { open, pick, technician } from './helpers';
 
 test('ekrany klienta i serwisanta spełniają automatyczne kryteria WCAG 2.1 AA', async ({ page }) => {
+  test.slow();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const check = async (where: string) => {
     const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
@@ -16,10 +17,17 @@ test('ekrany klienta i serwisanta spełniają automatyczne kryteria WCAG 2.1 AA'
   const go = (name: string) => page.getByRole('navigation', { name: 'Widoki' }).getByRole('button', { name }).click();
   await page.getByRole('button', { name: 'Nowy kosztorys' }).click();
   await check('kosztorys');
+  await go('Kalendarz'); await expect(page.locator('.day')).toHaveCount(7); await check('plan tygodnia');
+  await page.locator('.visit:not(.pickup)').first().click(); await check('wizyta'); await page.getByRole('button', { name: 'Zamknij' }).last().click();
+  await page.getByRole('button', { name: /^W serwisie/ }).click(); await expect(page.locator('.service-card').first()).toBeVisible(); await check('karty serwisowe');
+  await page.getByRole('button', { name: 'Edytuj kartę' }).first().click(); await check('edycja karty');
   await go('Paszport'); await page.getByRole('button', { name: 'Dodaj gwarancję' }).click(); await check('paszport');
-  await go('Karta'); await expect(page.locator('.stamps')).toBeVisible(); await check('karta');
+  await go('Pieczątki'); await expect(page.locator('.stamps')).toBeVisible(); await check('karta');
   await go('Klienci'); await page.getByRole('button', { name: 'Dodaj rower' }).click(); await check('klienci');
+  await page.getByRole('button', { name: 'Edytuj rower' }).first().click(); await check('edycja roweru');
   await go('Serwis'); await expect(page.getByLabel('Nazwa serwisu')).toBeVisible(); await check('ustawienia');
+  await page.getByRole('group', { name: 'Panel' }).getByRole('button', { name: 'Klient' }).click();
+  await go('Kalendarz'); await page.locator('.month-grid button:enabled').first().click(); await check('zapis klienta');
 });
 
 test('widoki spełniają automatyczne kryteria WCAG 2.1 AA', async ({ page }) => {

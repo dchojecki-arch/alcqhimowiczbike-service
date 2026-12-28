@@ -1,18 +1,19 @@
 import type { Bicycle, BicycleComponent, User } from '../domain/entities';
-import { COMPONENT_REGISTRY, isStandardPart, getRegistryEntry, requireRegistryEntry } from '../domain/registry';
+import { COMPONENT_REGISTRY, isAssembly, isStandardPart, getRegistryEntry, requireRegistryEntry, TYPICAL_PARTS } from '../domain/registry';
 import {
-  addWarrantyInput, completeInspectionInput, contactInput, createBicycleInput, decideEstimateInput, DEFAULT_SETTINGS, earnsStamp, estimateRefInput, estimateTotal, inspectionState, loyaltyInput, messageInput,
-  saveComponentInput, saveEstimateInput, shopSettingsSchema,
-  type Access, type Channels, type CustomerRow, type DeliveryView, type Estimate, type LoyaltyCard, type Notification, type Passport, type ShopInfo, type ShopSettings, type WarrantyInspection, type WarrantyView,
+  addWarrantyInput, completeInspectionInput, createBicycleInput, decideEstimateInput, earnsStamp, estimateRefInput, estimateTotal, inspectionState, loyaltyInput, messageInput,
+  saveComponentInput, saveCustomerInput, saveEstimateInput, shopSettingsSchema, updateBicycleInput,
+  type Access, type Channels, type CustomerBike, type CustomerDetails, type CustomerRow, type DeliveryView, type Estimate, type LoyaltyCard, type Notification, type Passport, type ShopInfo, type ShopSettings, type WarrantyInspection, type WarrantyView,
 } from '../domain/shop';
+import { needsAction } from '../domain/status';
+import { isUpcoming } from '../domain/workshop';
 import { revokeSessions } from './auth';
 import { ServiceError } from './errors';
-import { parse, type Guards } from './guards';
+import { bikeLabel as label, invalid, parse, plDate, readSettings, type Guards } from './guards';
 import { hashPassword, newBikeNumber, newPassword } from './passwords';
 import type { Store } from './store';
 
 const zloty = (grosze: number) => `${(grosze / 100).toFixed(2).replace('.', ',')} zł`;
-const plDate = (d: string) => d.split('-').reverse().join('.');
 
 /** Usuwa z opisów dane kontaktowe i nazwisko właściciela, bo paszport trafia do obcej osoby. */
 export function scrubPersonal(text: string, ownerName: string): string {
@@ -26,10 +27,11 @@ export interface ShopContext { store: Store; now: () => Date; newId: () => strin
 /** Obsługa klienta w serwisie. Każda metoda sama sprawdza uprawnienia i dostęp do roweru. */
 export function createShopService({ store, now, newId, guards, passwordIterations }: ShopContext) {
   const { requirePermission, bicycleFor, audit, notify, today, channels } = guards;
-  const settings = async (db: Store = store): Promise<ShopSettings> => (await db.get('settings', 'shop'))?.data ?? DEFAULT_SETTINGS;
-  const label = (b: Bicycle) => `${b.brand} ${b.model}`;
-  const year = () => now().getUTCFullYear();
-  const invalid = (field: string, message: string) => new ServiceError('INVALID', 'Popraw zaznaczone pola.', { [field]: message });
+  const settings = (db: Store = store): Promise<ShopSettings> => readSettings(db);
+  const year = () => today().slice(0, 4);
+  const blankPart = (bicycleId: string, componentRegistryId: string): BicycleComponent => ({ id: newId(), bicycleId, componentRegistryId, manufacturer: null, model: null, catalogNumber: null, serialNumber: null, installationDate: null, mileageAtInstallation: null, status: 'UNKNOWN', specifications: {} });
+  /** Dopóki rower nie ma historii, zmiana rodzaju niczego nie zafałszuje. */
+  const isUntouched = async (db: Store, bicycleId: string) => (await Promise.all((['history', 'photos', 'issues', 'recommendations', 'estimates', 'serviceCards'] as const).map((t) => db.find(t, { bicycleId })))).every((rows) => rows.length === 0);
 
   async function estimateFor(user: User, id: string, db: Store) {
     const e = await db.get('estimates', id);
@@ -179,7 +181,9 @@ export function createShopService({ store, now, newId, guards, passwordIteration
         if (e.serviceOrderId) await tx.update('orders', e.serviceOrderId, { status: 'CLOSED' });
         const stamped = earnsStamp((await settings(tx)).loyalty, e);
         if (stamped) await stamp(tx, bike, `Naprawa ${e.number}`, e.id);
-        await notify(tx, { customerId: bike.customerId, bicycleId: bike.id, view: 'estimates', title: 'Rower jest gotowy do odbioru', body: `Zakończyliśmy naprawę ${label(bike)} według kosztorysu ${e.number}.${stamped ? ' Na karcie lojalnościowej przybyła pieczątka.' : ''}` }, { outside: true });
+        // Gdy rower ma otwartą kartę serwisową, o odbiorze informuje karta. Klient nie dostaje dwóch SMS-ów.
+        const inService = (await tx.find('serviceCards', { bicycleId: bike.id })).some((c) => c.status !== 'RELEASED');
+        await notify(tx, { customerId: bike.customerId, bicycleId: bike.id, view: 'estimates', title: inService ? 'Naprawa z kosztorysu zakończona' : 'Rower jest gotowy do odbioru', body: `Zakończyliśmy naprawę ${label(bike)} według kosztorysu ${e.number}.${stamped ? ' Na karcie lojalnościowej przybyła pieczątka.' : ''}` }, { outside: !inService });
         await audit(tx, user, 'estimate.complete', 'estimates', e.id, e.number);
         return next;
       });
@@ -274,14 +278,16 @@ export function createShopService({ store, now, newId, guards, passwordIteration
     },
 
     getChannels(user: User): Channels { requirePermission(user, 'shop:manage'); return channels; },
-    /** Telefon i e-mail klienta. Puste pole wyłącza wysyłkę w tym kanale. */
-    async saveContact(user: User, raw: unknown): Promise<{ ok: true }> {
+    /** Nazwisko i kontakt klienta. Puste pole kontaktu wyłącza wysyłkę w tym kanale. */
+    async saveCustomer(user: User, raw: unknown): Promise<{ ok: true }> {
       requirePermission(user, 'shop:manage');
-      const { bicycleId, ...contact } = parse(contactInput, raw);
+      const { id, ...facts } = parse(saveCustomerInput, raw);
       return store.transaction(async (tx) => {
-        const { customerId } = await bicycleFor(user, bicycleId, tx);
-        await tx.update('customers', customerId, contact);
-        await audit(tx, user, 'contact.save', 'customers', customerId, `Telefon: ${contact.phone ? 'podany' : 'brak'}, e-mail: ${contact.email ? 'podany' : 'brak'}`);
+        const before = await tx.get('customers', id);
+        if (!before) throw new ServiceError('NOT_FOUND', 'Nie znaleziono klienta.');
+        await tx.update('customers', id, facts);
+        if (facts.name !== before.name) for (const u of await tx.find('users', { customerId: id })) await tx.update('users', u.id, { name: facts.name });
+        await audit(tx, user, 'customer.save', 'customers', id, `Nazwisko: ${facts.name === before.name ? 'bez zmian' : 'zmienione'}, telefon: ${facts.phone ? 'podany' : 'brak'}, e-mail: ${facts.email ? 'podany' : 'brak'}`);
         return { ok: true };
       });
     },
@@ -327,7 +333,7 @@ export function createShopService({ store, now, newId, guards, passwordIteration
       return store.transaction(async (tx) => {
         await bicycleFor(user, bicycleId, tx);
         const [row] = await tx.find('components', { bicycleId, componentRegistryId: componentId });
-        const next: BicycleComponent = row ? { ...row, ...facts } : { id: newId(), bicycleId, componentRegistryId: componentId, status: 'UNKNOWN', ...facts };
+        const next: BicycleComponent = row ? { ...row, ...facts } : { ...blankPart(bicycleId, componentId), ...facts };
         if (row) await tx.update('components', row.id, facts); else await tx.insert('components', next);
         const { id: _id, status: _s, bicycleId: _b, componentRegistryId: _r, ...before } = row ?? next;
         await audit(tx, user, row ? 'component.update' : 'component.add', 'components', next.id, `${requireRegistryEntry(componentId).displayName}: ${row ? `${JSON.stringify(before)} -> ` : ''}${JSON.stringify(facts)}`);
@@ -338,6 +344,53 @@ export function createShopService({ store, now, newId, guards, passwordIteration
       requirePermission(user, 'shop:manage');
       const [customers, bikes] = await Promise.all([store.find('customers', {}), store.find('bicycles', {})]);
       return customers.sort((a, b) => a.name.localeCompare(b.name, 'pl')).map((c) => ({ ...c, bikes: bikes.filter((b) => b.customerId === c.id).map((b) => ({ id: b.id, label: label(b), number: b.number })) }));
+    },
+    /** Klient z rowerami i tym, co przy każdym wymaga reakcji. */
+    async getCustomer(user: User, customerId: string): Promise<CustomerDetails> {
+      requirePermission(user, 'shop:manage');
+      const customer = await store.get('customers', customerId);
+      if (!customer) throw new ServiceError('NOT_FOUND', 'Nie znaleziono klienta.');
+      const bikes = await Promise.all((await store.find('bicycles', { customerId })).map(async (b): Promise<CustomerBike> => {
+        const bicycleId = b.id;
+        const [issues, components, estimates, history, visits, cards, typeEditable] = await Promise.all([
+          store.find('issues', { bicycleId, status: 'OPEN' }), store.find('components', { bicycleId }), store.find('estimates', { bicycleId }), store.find('history', { bicycleId }), store.find('appointments', { bicycleId }), store.find('serviceCards', { bicycleId }), isUntouched(store, bicycleId),
+        ]);
+        const next = visits.filter((a) => isUpcoming(a, today())).sort((x, y) => `${x.day}${x.hour}`.localeCompare(`${y.day}${y.hour}`))[0];
+        const card = cards.find((c) => c.status !== 'RELEASED');
+        const replaced = new Set(history.map((h) => h.supersedesId));
+        return {
+          ...b, typeEditable, openIssues: issues.length, partsToCheck: components.filter((c) => needsAction(c.status) && !isAssembly(c.componentRegistryId)).length,
+          openEstimates: estimates.filter((e) => e.status === 'SENT' || e.status === 'ACCEPTED').length,
+          lastServiceOn: history.filter((h) => h.serviceType !== 'STATUS_CHANGE' && !replaced.has(h.id)).map((h) => h.serviceDate).sort().at(-1) ?? null,
+          nextVisit: next ? { day: next.day, hour: next.hour } : null, activeCard: card ? { number: card.number, status: card.status } : null,
+        };
+      }));
+      return { ...customer, bikes: bikes.sort((a, b) => label(a).localeCompare(label(b), 'pl')) };
+    },
+    async updateBicycle(user: User, raw: unknown): Promise<Bicycle> {
+      requirePermission(user, 'shop:manage');
+      const { id, ...facts } = parse(updateBicycleInput, raw);
+      return store.transaction(async (tx) => {
+        const bike = await bicycleFor(user, id, tx);
+        const history = await tx.find('history', { bicycleId: id }), replaced = new Set(history.map((h) => h.supersedesId));
+        const least = Math.max(0, ...history.filter((h) => !replaced.has(h.id)).map((h) => h.mileage));
+        if (facts.mileage < least) throw invalid('mileage', `Wpis w historii ma już przebieg ${least} km`);
+        const next: Bicycle = { ...bike, ...facts };
+        if (facts.type !== bike.type) {
+          if (!(await isUntouched(tx, id))) throw invalid('type', 'Rower ma już historię, więc rodzaju nie można zmienić');
+          next.model3DId = facts.type;
+          const fits = new Set(COMPONENT_REGISTRY.filter((r) => isStandardPart(r, facts.type) || TYPICAL_PARTS[facts.type].includes(r.componentId)).map((r) => r.componentId));
+          const parts = await tx.find('components', { bicycleId: id });
+          for (const c of parts) if (!fits.has(c.componentRegistryId)) await tx.removeComponent(c.id);
+          const has = new Set(parts.map((c) => c.componentRegistryId));
+          for (const part of fits) if (!has.has(part)) await tx.insert('components', blankPart(id, part));
+        }
+        const { id: _id, customerId: _c, number: _n, ...patch } = next;
+        await tx.update('bicycles', id, patch);
+        const changed = Object.entries(patch).filter(([k, v]) => v !== bike[k as keyof Bicycle]).map(([k, v]) => `${k}: ${bike[k as keyof Bicycle] ?? 'brak'} -> ${v ?? 'brak'}`);
+        await audit(tx, user, 'bicycle.update', 'bicycles', id, changed.join(', ') || 'Bez zmian');
+        return next;
+      });
     },
     /** Nowy rower dostaje numer. Nowy klient dostaje też hasło, pokazane tylko raz. */
     async createBicycle(user: User, raw: unknown): Promise<Access> {
@@ -361,7 +414,7 @@ export function createShopService({ store, now, newId, guards, passwordIteration
         const bike: Bicycle = { id: newId(), customerId: customer.id, number, model3DId: facts.type, ...facts };
         await tx.insert('bicycles', bike);
         for (const r of COMPONENT_REGISTRY) if (isStandardPart(r, facts.type) || optionalParts.includes(r.componentId))
-          await tx.insert('components', { id: newId(), bicycleId: bike.id, componentRegistryId: r.componentId, manufacturer: null, model: null, catalogNumber: null, serialNumber: null, installationDate: null, mileageAtInstallation: null, status: 'UNKNOWN', specifications: {} });
+          await tx.insert('components', blankPart(bike.id, r.componentId));
         await audit(tx, user, 'bicycle.create', 'bicycles', bike.id, `${label(bike)}, ${number}`);
         return { bicycleId: bike.id, number, password, customerName: customer.name };
       });

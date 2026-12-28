@@ -1,12 +1,13 @@
 import type {
   AuditRecord, Bicycle, BicycleComponent, ComponentIssue, ComponentPhoto, ComponentRecommendation, Customer, ServiceHistoryEntry, ServiceOrder, User,
 } from '../domain/entities';
+import type { Appointment, ServiceCard } from '../domain/workshop';
 import type { Credential, Delivery, Estimate, LoginAttempt, LoyaltyEvent, Notification, SessionRow, SettingsRow, Warranty, WarrantyInspection } from '../domain/shop';
 
 export interface Tables {
   users: User; customers: Customer; bicycles: Bicycle; components: BicycleComponent; orders: ServiceOrder;
   history: ServiceHistoryEntry; photos: ComponentPhoto; recommendations: ComponentRecommendation; issues: ComponentIssue; audit: AuditRecord;
-  estimates: Estimate; warranties: Warranty; inspections: WarrantyInspection; loyaltyEvents: LoyaltyEvent; notifications: Notification; deliveries: Delivery; settings: SettingsRow;
+  estimates: Estimate; warranties: Warranty; inspections: WarrantyInspection; loyaltyEvents: LoyaltyEvent; notifications: Notification; deliveries: Delivery; settings: SettingsRow; appointments: Appointment; serviceCards: ServiceCard;
   credentials: Credential; sessions: SessionRow; loginAttempts: LoginAttempt;
 }
 export type TableName = keyof Tables;
@@ -23,11 +24,13 @@ export interface Store {
   find<T extends TableName>(table: T, where: Partial<Tables[T]>): Promise<Tables[T][]>;
   insert<T extends TableName>(table: T, row: Tables[T]): Promise<void>;
   update<T extends TableName>(table: T, id: string, patch: Partial<Tables[T]>): Promise<void>;
+  /** Usuwa część roweru, który nie ma jeszcze historii. Innych danych nie usuwamy. */
+  removeComponent(id: string): Promise<void>;
   transaction<R>(work: (tx: Store) => Promise<R>): Promise<R>;
 }
 
 export type Snapshot = { [T in TableName]: Tables[T][] };
-export const emptySnapshot = (): Snapshot => ({ users: [], customers: [], bicycles: [], components: [], orders: [], history: [], photos: [], recommendations: [], issues: [], audit: [], estimates: [], warranties: [], inspections: [], loyaltyEvents: [], notifications: [], deliveries: [], settings: [], credentials: [], sessions: [], loginAttempts: [] });
+export const emptySnapshot = (): Snapshot => ({ users: [], customers: [], bicycles: [], components: [], orders: [], history: [], photos: [], recommendations: [], issues: [], audit: [], estimates: [], warranties: [], inspections: [], loyaltyEvents: [], notifications: [], deliveries: [], settings: [], appointments: [], serviceCards: [], credentials: [], sessions: [], loginAttempts: [] });
 
 type AnyRow = { id: string } & Record<string, unknown>;
 
@@ -66,6 +69,8 @@ export class MemoryStore implements Store {
     if (!row) throw new Error(`Brak wiersza ${table}/${id}`);
     this.tables[table].set(id, { ...row, ...structuredClone(patch), id } as AnyRow);
   }
+
+  async removeComponent(id: string) { this.tables.components.delete(id); }
 
   /** Transakcje wykonują się kolejno. Błąd przywraca stan sprzed transakcji. */
   transaction<R>(work: (tx: Store) => Promise<R>): Promise<R> {

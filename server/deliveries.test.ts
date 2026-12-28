@@ -9,7 +9,7 @@ async function setup(sms: Sender | null) {
   const store = await memoryStore();
   const senders = sms ? { SMS: sms } : {};
   const s = createBikeService({ store, now: () => NOW, channels: activeChannels(senders), passwordIterations: 1000, resolveManifestUrl: () => null });
-  await s.saveContact(TECH, { bicycleId: 'bic_mtb', phone: '600 100 200', email: 'klient@example.com' });
+  await s.saveCustomer(TECH, { id: 'cus_anna', name: 'Anna Nowak', phone: '600 100 200', email: 'klient@example.com' });
   return { store, s, run: (minutes = 0) => runDeliveries({ store, senders, now: () => new Date(NOW.getTime() + minutes * 60_000) }), list: () => s.listDeliveries(TECH, 'bic_mtb') };
 }
 
