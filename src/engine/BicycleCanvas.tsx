@@ -5,6 +5,7 @@ import { useExplorer, useExplorerStore } from '../state/explorerStore';
 import { BikeView } from './BikeView';
 import { CameraRig } from './CameraRig';
 import { LabelProjector } from './LabelProjector';
+import { LogoBackdrop } from './LogoBackdrop';
 import { loadBikeModel, type BikeModel } from './modelLoader';
 import { useOcclusionProbe } from './Occlusion';
 import { FrameMonitor, lowerTier, QUALITY_PROFILES } from './quality';
@@ -24,6 +25,8 @@ export interface BicycleCanvasProps {
   reducedMotion: boolean;
   /** Czas przejazdu kamery w ms (zalecane 500 do 900). */
   cameraDuration?: number;
+  /** Logo firmy w tle sceny. */
+  logo?: boolean;
   onContextLost(): void;
   onModel?(model: BikeModel | null): void;
 }
@@ -60,7 +63,7 @@ export default function BicycleCanvas({ manifestUrl, attempt, onContextLost, onM
   );
 }
 
-function Scene({ model, data, labelLayer, labelColumns, labelVersion, reducedMotion, cameraDuration = 750 }: { model: BikeModel } & Omit<BicycleCanvasProps, 'manifestUrl' | 'attempt' | 'onContextLost' | 'onModel'>) {
+function Scene({ model, data, labelLayer, labelColumns, labelVersion, reducedMotion, cameraDuration = 750, logo = true }: { model: BikeModel } & Omit<BicycleCanvasProps, 'manifestUrl' | 'attempt' | 'onContextLost' | 'onModel'>) {
   const store = useExplorerStore();
   const explode = useRef({ t: 0 });
   const [occluders, setOccluders] = useState<ReadonlySet<string>>(new Set());
@@ -69,6 +72,7 @@ function Scene({ model, data, labelLayer, labelColumns, labelVersion, reducedMot
   return (
     <>
       <BikeView model={model} data={data} reducedMotion={reducedMotion} explode={explode.current} occluders={occluders} />
+      {logo && <LogoBackdrop reducedMotion={reducedMotion} />}
       <CameraRig model={model} data={data} duration={cameraDuration} reducedMotion={reducedMotion} explodeTarget={() => (store.getState().mode === 'exploded' ? 1 : 0)} onSettled={onSettled} />
       <LabelProjector model={model} layer={labelLayer} columns={labelColumns} explode={explode.current} version={labelVersion} />
     </>

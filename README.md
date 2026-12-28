@@ -77,3 +77,4 @@ Profile iPhone, iPad i Android to emulacja w Chromium. Modele, osoby, wpisy i zd
 - Kolory marki są w `src/domain/brand.ts`: błękit z logo `#01a3d4`, neutralne grafity i ciemniejszy błękit `#00749a` do druku. Zmienne w `src/ui/styles.css` mają te same wartości. Test w `src/ui/ui.test.ts` pilnuje zgodności i kontrastu 4,5:1.
 - Logo jest w `src/ui/logoPaths.ts` i `public/logo.svg`. Na stronie firmy był tylko obrazek o szerokości 239 px, więc wektor odrysowano. Gdy pojawi się oryginał, wystarczy podmienić te pliki.
 - Kolory statusów części są osobno w `src/domain/status.ts`, bo mają stałe znaczenie.
+- Przestrzenne logo w tle sceny 3D buduje `src/engine/LogoBackdrop.tsx` z tych samych ścieżek. Znika przy wybranej części i w widoku technicznym. Właściwość `logo={false}` komponentu `BicycleCanvas` je wyłącza.

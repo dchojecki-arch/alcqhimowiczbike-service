@@ -17,6 +17,6 @@ const data = {
 Object.assign(window, { store });
 createRoot(document.getElementById('r')!).render(
   <ExplorerContext value={store}>
-    <BicycleCanvas manifestUrl={`/models/bicycles/${q.get('m') ?? 'mountain-bike'}/manifest.json`} attempt={0} data={data} labelLayer={createRef()} labelColumns={false} labelVersion="" reducedMotion onContextLost={() => {}} />
+    <BicycleCanvas manifestUrl={`/models/bicycles/${q.get('m') ?? 'mountain-bike'}/manifest.json`} attempt={0} data={data} labelLayer={createRef()} labelColumns={false} labelVersion="" reducedMotion logo={false} onContextLost={() => {}} />
   </ExplorerContext>,
 );

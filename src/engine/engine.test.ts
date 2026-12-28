@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { logoLevel, logoPose } from './LogoBackdrop';
 import { Box3, BoxGeometry, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -133,5 +134,24 @@ describe('ujęcia i wygląd', () => {
     const ids = COMPONENT_REGISTRY.map((r) => r.componentId);
     expect(new Set(ids).size).toBe(ids.length);
     for (const r of COMPONENT_REGISTRY) if (isAssembly(r.componentId)) for (const c of r.children!) expect(ids).toContain(c);
+  });
+});
+
+describe('logo w tle sceny', () => {
+  it('nie odciąga uwagi od wybranej części i statusów', () => {
+    expect(logoLevel('standard', false)).toBe(1);
+    expect(logoLevel('standard', true)).toBe(0);
+    expect(logoLevel('technical', false)).toBe(0);
+    expect(logoLevel('service', false)).toBeLessThan(0.5);
+  });
+  it('zawsze stoi po przeciwnej stronie roweru niż kamera', () => {
+    for (let a = -3; a <= 3; a += 0.5) {
+      const p = logoPose(a, 0.3);
+      expect(p.x * Math.sin(a) + p.z * Math.cos(a)).toBeLessThan(-1.2);
+    }
+    // Widok z góry: logo leży pod rowerem.
+    const top = logoPose(0.4, Math.PI / 2);
+    expect(Math.hypot(top.x, top.z)).toBeLessThan(0.01);
+    expect(top.y).toBeLessThan(0);
   });
 });
