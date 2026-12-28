@@ -21,13 +21,14 @@ export function Landing({ backend, onEnter }: { backend: AppBackend; onEnter: ()
   return (
     <main className="landing">
       <header className="landing-hero">
-        <img src="./landing-bike.webp" alt="" width={1600} height={900} />
+        <img src="./landing-ktm.webp" alt="Rower KTM Scarp Prime" width={1600} height={887} />
         <div className="landing-title">
           <p className="landing-name"><Logo /></p>
           <h1>Cała historia Twojego roweru w jednym miejscu</h1>
           {d?.about && <p className="landing-lead">{d.about}</p>}
         </div>
       </header>
+      {backend.demo && <DemoEntry backend={backend} demo={backend.demo} onEnter={onEnter} />}
       {d && <div className="landing-brands">
         <section aria-labelledby="l-brands"><h2 id="l-brands">Autoryzowany dealer</h2><Names items={d.brands} empty="Lista marek do uzupełnienia" /></section>
         <section aria-labelledby="l-ebike"><h2 id="l-ebike">Centrum serwisowe e-bike</h2><Names items={d.ebikeSystems} empty="Lista systemów do uzupełnienia" /></section>
@@ -76,9 +77,24 @@ function Login({ backend, onEnter }: { backend: AppBackend; onEnter: () => void 
         <button type="submit" className="button button-primary button-wide" disabled={busy}>{busy ? 'Logowanie' : 'Zaloguj się'}</button>
         <p className="hint">Masz kilka rowerów? Wystarczy numer jednego z nich. Nie pamiętasz hasła? Serwis wygeneruje nowe. Serwisant wpisuje swój login zamiast numeru.</p>
       </form>
-      {backend.demo && <div className="demo-accounts"><p className="demo-badge">Dane demonstracyjne</p><div className="row wrap">
-        {([['client', 'Wypełnij jako klient'], ['technician', 'Wypełnij jako serwisant']] as const).map(([k, label]) => <button key={k} type="button" className="button" onClick={() => { setLogin(backend.demo![k].login); setPassword(backend.demo![k].password); setErrors({}); }}>{label}</button>)}
-      </div></div>}
+      {backend.demo && <p className="hint">Dane do wypróbowania logowania: klient {backend.demo.client.login}, hasło {backend.demo.client.password}. Serwis {backend.demo.technician.login}, hasło {backend.demo.technician.password}.</p>}
+    </section>
+  );
+}
+
+const DEMO_ROLES = [
+  ['client', 'Wejdź jako klient', 'Anna Nowak i jej rowery. Zobacz kosztorys do akceptacji, paszport, kartę i zgłoś problem.'],
+  ['technician', 'Wejdź jako właściciel serwisu', 'Klienci, diagnoza, kosztorysy, gwarancje, powiadomienia i ustawienia firmy.'],
+] as const;
+
+/** Tylko wersja demonstracyjna: oba panele bez przepisywania haseł. */
+function DemoEntry({ backend, demo, onEnter }: { backend: AppBackend; demo: NonNullable<AppBackend['demo']>; onEnter: () => void }) {
+  const [busy, setBusy] = useState(false);
+  async function enter(role: keyof typeof demo) { setBusy(true); try { await backend.account.login(demo[role].login, demo[role].password); onEnter(); } catch { setBusy(false); } }
+  return (
+    <section className="demo-entry" aria-labelledby="demo-title">
+      <div><h2 id="demo-title">Obejrzyj aplikację</h2><p className="muted">Dane są demonstracyjne. Zmiany widać w obu panelach, a odświeżenie strony przywraca stan początkowy.</p></div>
+      <div className="demo-roles">{DEMO_ROLES.map(([role, label, text]) => <button key={role} type="button" className="glass" disabled={busy} onClick={() => void enter(role)}><strong>{label}</strong><span>{text}</span></button>)}</div>
     </section>
   );
 }

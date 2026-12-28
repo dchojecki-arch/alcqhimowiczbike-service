@@ -179,3 +179,13 @@ test('klient nie ma narzędzi serwisanta', async ({ page }) => {
   await view(page, 'Kosztorysy');
   await expect(page.getByRole('button', { name: 'Nowy kosztorys' })).toHaveCount(0);
 });
+
+test('podgląd: wejście jednym kliknięciem w obu rolach', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Wejdź jako właściciel serwisu/ }).click();
+  await expect(page.getByRole('navigation', { name: 'Widoki' }).getByRole('button', { name: 'Klienci' })).toBeVisible();
+  await page.goto('/');
+  await page.getByRole('button', { name: /Wejdź jako klient/ }).click();
+  await expect(page.getByRole('navigation', { name: 'Widoki' }).getByRole('button', { name: 'Kosztorysy' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Widoki' }).getByRole('button', { name: 'Klienci' })).toHaveCount(0);
+});
