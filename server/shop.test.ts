@@ -6,7 +6,8 @@ import { normalizeBikeNumber } from '../src/backend/passwords';
 import { scrubPersonal } from '../src/backend/shopService';
 import type { Store } from '../src/backend/store';
 import { buildDemoSnapshot, DEMO_LOGINS } from '../src/data/demo';
-import type { User } from '../src/domain/entities';
+import { BICYCLE_TYPES, type User } from '../src/domain/entities';
+import { TYPICAL_PARTS } from '../src/domain/registry';
 import { DEFAULT_SETTINGS, earnsStamp, estimateTotal, inspectionState } from '../src/domain/shop';
 import { CLIENT, memoryStore, NOW, serviceOn, TECH } from '../src/test/fixtures';
 import { migrationSql, pgliteClient } from './clients';
@@ -111,6 +112,17 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
     expect(await a.authenticate(next.token)).toBeNull();
     await expect(a.login({ login: access.number, password: 'nowe-haslo-2026' })).resolves.toBeTruthy();
     expect(JSON.stringify(await store.find('credentials', {}))).not.toContain('nowe-haslo');
+  });
+
+  it('każdy rodzaj roweru można dodać, a full ma wahacz zamiast tylnego trójkąta', async () => {
+    const input = { customerId: 'cus_anna', customerName: '', customerPhone: null, customerEmail: null, brand: 'Demo', model: 'Test', year: null, serialNumber: null, frameNumber: null, mileage: 0 };
+    for (const type of BICYCLE_TYPES) {
+      const { bicycleId } = await s.createBicycle(TECH, { ...input, type, optionalParts: TYPICAL_PARTS[type] });
+      const parts = (await s.getBicycleComponents(TECH, bicycleId)).map((c) => c.component.componentRegistryId);
+      const full = type === 'full-suspension-bike';
+      for (const id of ['rear_suspension', 'rear_shock', 'shock_mounts', 'swingarm', 'rocker_link', 'suspension_bearings']) expect(parts.includes(id), `${type} ${id}`).toBe(full);
+      for (const id of ['rear_triangle', 'chain_stays', 'seat_stays']) expect(parts.includes(id), `${type} ${id}`).toBe(!full);
+    }
   });
 
   it('nowy klient z rowerem dostaje działający numer i hasło oraz widzi tylko swój rower', async () => {

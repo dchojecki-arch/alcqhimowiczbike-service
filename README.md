@@ -11,6 +11,8 @@ Aplikacja serwisu rowerowego. Klient loguje się numerem roweru i hasłem, a pot
 | Karta | pieczątki i nagrody | poprawia stan, wydaje nagrodę |
 | Klienci, Serwis | brak dostępu | nowe rowery, hasła, kontakt, wiadomości, ustawienia |
 
+Modele 3D: rower szosowy, gravelowy, górski sztywny, górski full, trekkingowy, miejski i elektryczny. Są poglądowe i nie przedstawiają żadnej marki.
+
 ## Uruchomienie
 
 Wymagany Node 22 lub nowszy.

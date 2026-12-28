@@ -37,7 +37,7 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
   });
 
   it('klient czyta swój rower, ale nie może niczego zmienić', async () => {
-    expect((await s.listBicycles(CLIENT)).map((b) => b.bicycle.id).sort()).toEqual(['bic_city', 'bic_mtb']);
+    expect((await s.listBicycles(CLIENT)).map((b) => b.bicycle.id).sort()).toEqual(['bic_city', 'bic_full', 'bic_mtb']);
     for (const attempt of [
       () => s.createComponentServiceEntry(CLIENT, entry()), () => s.updateComponentStatus(CLIENT, { bicycleId: 'bic_mtb', componentId: 'chain', status: 'GOOD', reason: 'test' }),
       () => s.correctServiceEntry(CLIENT, {}), () => s.uploadComponentPhoto(CLIENT, {}),

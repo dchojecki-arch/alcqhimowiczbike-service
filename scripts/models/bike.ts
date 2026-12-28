@@ -20,6 +20,8 @@ export interface BikeSpec {
   extras: Set<'display' | 'bell' | 'lights' | 'bottle' | 'mudguards' | 'kickstand' | 'rack' | 'ebike'>;
   /** Klocki scalone z zaciskiem: część bez własnej geometrii, więc dostaje hotspot. */
   mergedPads?: boolean;
+  /** Rama full: zamiast tylnego trójkąta ma wahacz, łącznik i damper. */
+  rearSuspension?: boolean;
 }
 
 interface Built { pieces: { geometry: THREE.BufferGeometry; material: string }[]; outline: Outline[]; pivot: P }
@@ -74,7 +76,8 @@ export function buildBike(s: BikeSpec): BikeBuilder {
 
   const dz = 0.068;
   const drop = (z: number): P => [rear[0], rear[1], z];
-  for (const sign of [1, -1]) {
+  if (s.rearSuspension) fullSuspension(b, { BB, rear, seatAt, seatDir, dtTop, dtBot, dz });
+  else for (const sign of [1, -1]) {
     b.add('chain_stays', 'paint', loft([
       { p: [-0.012, s.bb - 0.002, 0.027 * sign], rx: 0.009, ry: 0.015 * k }, { p: [-0.075, s.bb + (s.R - s.bb) * 0.15, 0.041 * sign], rx: 0.0062, ry: 0.0135 * k },
       { p: [rear[0] * 0.55, s.bb + (s.R - s.bb) * 0.5, 0.05 * sign], rx: 0.0075, ry: 0.0105 * k }, { p: add(drop(dz * sign), [0.02, -0.003, 0]), rx: 0.006, ry: 0.0095 },
@@ -260,6 +263,74 @@ export function buildBike(s: BikeSpec): BikeBuilder {
   for (const id of ['saddle', 'seatpost', 'seatpost_clamp']) b.pivot(id, seatAt(s.seatTube));
   b.anchors = { front, rear, BB, clamp, frontCal, rearCal, dtMid: lerp(dtTop, dtBot, 0.5), hoodR: ends.rearLever, hoodL: ends.frontLever };
   return b;
+}
+
+/** Zawieszenie z łącznikiem na rurze podsiodłowej i damperem opartym o rurę dolną. */
+function fullSuspension(b: BikeBuilder, r: { BB: P; rear: P; seatAt: (d: number) => P; seatDir: P; dtTop: P; dtBot: P; dz: number }) {
+  const main = r.seatAt(0.074);
+  const link = r.seatAt(0.292);
+  const linkRear = add(link, [-0.054, 0.016, 0]);
+  const shockTop = add(link, [0.088, 0.012, 0]);
+  const dtAt = lerp(r.dtBot, r.dtTop, 0.17);
+  const d = Math.hypot(r.dtTop[0] - r.dtBot[0], r.dtTop[1] - r.dtBot[1]);
+  const n: P = [-(r.dtTop[1] - r.dtBot[1]) / d, (r.dtTop[0] - r.dtBot[0]) / d, 0];
+  const shockBot = add(dtAt, mul(n, 0.042));
+  const horst = add(r.rear, [0.046, -0.004, 0]);
+  const pin = (id: string, mat: string, c: P, half: number, rr: number) => b.add(id, mat, cyl(add(c, [0, 0, -half]), add(c, [0, 0, half]), rr, rr, 20));
+
+  for (const z of [1, -1]) {
+    b.add('swingarm', 'paint',
+      loft([
+        { p: add(main, [0.004, 0, 0.033 * z]), rx: 0.0075, ry: 0.017 }, { p: add(main, [-0.052, -0.024, 0.0385 * z]), rx: 0.0062, ry: 0.0145 },
+        { p: [r.rear[0] * 0.55, r.rear[1] - 0.022, 0.049 * z], rx: 0.0072, ry: 0.0125 }, { p: add(horst, [0, 0, r.dz * z]), rx: 0.0065, ry: 0.0115 },
+      ], { seg: 18, exp: 2.8, up: [0, 1, 0], samples: 24 }),
+      loft([
+        { p: add(linkRear, [0, 0, 0.0325 * z]), rx: 0.0058, ry: 0.0115 }, { p: add(lerp(linkRear, r.rear, 0.25), [0, 0.004, 0.0425 * z]), rx: 0.0058, ry: 0.0095 },
+        { p: add(lerp(linkRear, r.rear, 0.65), [0, 0.004, 0.056 * z]), rx: 0.0058, ry: 0.0088 }, { p: add(r.rear, [0.004, 0.009, r.dz * z]), rx: 0.0058, ry: 0.0095 },
+      ], { seg: 16, exp: 2.6, up: [0, 1, 0], samples: 22 }),
+      dropout(r.rear, r.dz * z));
+    // Płyta łącznika: trzy punkty obrotu i otwór odciążający.
+    const sh = new THREE.Shape();
+    const [q, c, f] = [linkRear, link, shockTop].map((p): P2 => [p[0] - link[0], p[1] - link[1]]) as [P2, P2, P2];
+    sh.moveTo(q[0] - 0.013, q[1]);
+    sh.bezierCurveTo(q[0] - 0.013, q[1] - 0.017, q[0] + 0.02, q[1] - 0.02, c[0] - 0.012, c[1] - 0.017);
+    sh.bezierCurveTo(c[0] + 0.012, c[1] - 0.026, f[0] - 0.03, f[1] - 0.02, f[0], f[1] - 0.0125);
+    sh.bezierCurveTo(f[0] + 0.017, f[1] - 0.01, f[0] + 0.016, f[1] + 0.013, f[0], f[1] + 0.0125);
+    sh.bezierCurveTo(f[0] - 0.03, f[1] + 0.014, c[0] + 0.02, c[1] + 0.03, c[0], c[1] + 0.027);
+    sh.bezierCurveTo(c[0] - 0.02, c[1] + 0.03, q[0] - 0.013, q[1] + 0.022, q[0] - 0.013, q[1]);
+    sh.holes.push(circlePath(0.045, 0.006, 0.0085));
+    b.add('rocker_link', 'black', plate(sh, add(link, [0, 0, 0.0235 * z]), 0.0062, { bevel: 0.0008, curveSegments: 12 }));
+    for (const [c2, z2, rr] of [[main, 0.0415, 0.0135], [link, 0.0275, 0.0125], [linkRear, 0.0395, 0.0095], [horst, r.dz + 0.0075, 0.0092]] as const) {
+      const o = add(c2, [0, 0, (z2 + 0.0005) * z]);
+      b.add('suspension_bearings', 'steel', lathe([[rr * 0.62, -0.003 * z], [rr, -0.003 * z], [rr, 0.0028 * z], [rr * 0.62, 0.0028 * z], [rr * 0.62, -0.003 * z]], o, [0, 0, 1], 32));
+      b.add('suspension_bearings', 'accent', lathe([[0.0026, 0.0042 * z], [rr * 0.55, 0.0042 * z], [rr * 0.62, 0.003 * z], [rr * 0.62, -0.003 * z], [0, -0.003 * z]], o, [0, 0, 1], 28));
+    }
+    b.add('shock_mounts', 'dark_steel', plate(capsule([shockBot[0], shockBot[1]], [dtAt[0] + n[0] * 0.012, dtAt[1] + n[1] * 0.012], 0.0115, 0.02), [0, 0, 0.0185 * z], 0.0055, { bevel: 0.0006 }));
+    for (const [p, h] of [[shockTop, 0.0275], [shockBot, 0.022]] as const) b.add('shock_mounts', 'steel', lathe([[0, 0.004 * z], [0.0062, 0.004 * z], [0.0075, 0.0025 * z], [0.0075, 0]], add(p, [0, 0, h * z]), [0, 0, 1], 20));
+  }
+  b.add('swingarm', 'paint', box(add(main, [-0.036, -0.014, 0]), [0.014, 0.03, 0.074], { r: 0.005, rot: [0, 0, rad(12)] }));
+  b.add('rocker_link', 'black', cyl(add(link, [-0.034, 0.013, -0.022]), add(link, [-0.034, 0.013, 0.022]), 0.0065, 0.0065, 16));
+  // Osie leżą wewnątrz rury podsiodłowej i wahacza.
+  pin('suspension_bearings', 'steel', main, 0.04, 0.0065);
+  pin('suspension_bearings', 'steel', link, 0.027, 0.0055);
+  pin('suspension_bearings', 'steel', linkRear, 0.039, 0.0045);
+  pin('shock_mounts', 'steel', shockTop, 0.028, 0.0042);
+  pin('shock_mounts', 'steel', shockBot, 0.0225, 0.0042);
+
+  const len = Math.hypot(shockBot[0] - shockTop[0], shockBot[1] - shockTop[1]);
+  const ax: P = [(shockBot[0] - shockTop[0]) / len, (shockBot[1] - shockTop[1]) / len, 0];
+  for (const p of [shockTop, shockBot]) b.add('rear_shock', 'black', lathe([[0.0062, -0.0125], [0.0115, -0.0125], [0.0115, 0.0125], [0.0062, 0.0125], [0.0062, -0.0125]], p, [0, 0, 1], 28));
+  b.add('rear_shock', 'black', lathe([[0, 0.009], [0.0125, 0.01], [0.0195, 0.016], [0.0222, 0.022], [0.0222, len * 0.56], [0.0208, len * 0.575], [0.0095, len * 0.58]], shockTop, ax, 40),
+    lathe([[0, len - 0.009], [0.012, len - 0.01], [0.0165, len - 0.018], [0.0165, len - 0.036], [0.013, len - 0.042], [0, len - 0.042]], shockTop, ax, 36));
+  b.add('rear_shock', 'gold', cyl(add(shockTop, mul(ax, len * 0.5)), add(shockTop, mul(ax, len - 0.04)), 0.0128, 0.0128, 28));
+  b.add('rear_shock', 'accent', lathe([[0.0223, len * 0.3], [0.0227, len * 0.3], [0.0227, len * 0.36], [0.0223, len * 0.36]], shockTop, ax, 40),
+    cyl(add(shockBot, add(mul(ax, -0.026), [0, 0, 0.0155])), add(shockBot, add(mul(ax, -0.026), [0, 0, 0.0215])), 0.0062, 0.0062, 18));
+  b.add('rear_shock', 'alu', cyl(add(shockTop, add(mul(ax, 0.034), [0.02 * -ax[1], 0.02 * ax[0], 0])), add(shockTop, add(mul(ax, 0.034), [0.031 * -ax[1], 0.031 * ax[0], 0])), 0.0042, 0.0042, 14));
+  b.pivot('rear_shock', shockTop);
+  b.pivot('rocker_link', link);
+  b.pivot('swingarm', main);
+  b.pivot('suspension_bearings', main);
+  b.pivot('shock_mounts', shockBot);
 }
 
 function dropout(c: P, z: number): Piece {
@@ -476,11 +547,12 @@ function cockpit(b: BikeBuilder, s: BikeSpec, C: P): { frontLever: P; rearLever:
       loft([{ p: at(-0.035, 0.026, -0.004), rx: 0.0075 }, { p: at(-0.012, 0.024, -0.004), rx: 0.0095 }, { p: at(0.016, 0.03, -0.005), rx: 0.009, ry: 0.0085 }], { seg: 16, up: [0, 1, 0], samples: 10 }), box(at(0, 0.014, -0.002), [0.018, 0.012, 0.012], { r: 0.003 }));
     b.add(lid, 'alu', loft([{ p: at(0.012, 0.034, -0.006), rx: 0.0062, ry: 0.0052 }, { p: at(0.05, 0.053, -0.012), rx: 0.0058, ry: 0.0046 }, { p: at(0.1, 0.05, -0.016), rx: 0.0055, ry: 0.0044 }, { p: at(0.128, 0.056, -0.017), rx: 0.0062, ry: 0.005 }], { seg: 14, exp: 2.6, up: [0, 1, 0], samples: 16 }));
     const port = at(-0.035, 0.026, -0.004);
-    if (m) frontLever = port; else {
-      rearLever = port;
-      b.add('shifter', 'black', loft([{ p: at(-0.026, 0.014, -0.014), rx: 0.011, ry: 0.009 }, { p: at(-0.005, 0.022, -0.021), rx: 0.0185, ry: 0.0105 }, { p: at(0.018, 0.018, -0.019), rx: 0.0125, ry: 0.0085 }], { seg: 18, exp: 2.8, up: [0, 1, 0], samples: 12 }), lathe([[0.0112, -0.005], [0.0148, -0.005], [0.0148, 0.005], [0.0112, 0.005]], at(-0.018, 0, 0), tan, 22));
-      b.add('shifter', 'alu', loft([{ p: at(0.006, 0.004, -0.026), rx: 0.006, ry: 0.0028 }, { p: at(0.03, -0.012, -0.03), rx: 0.0085, ry: 0.003 }, { p: at(0.043, -0.012, -0.029), rx: 0.0065, ry: 0.0026 }], { seg: 12, exp: 3, up: [0, 1, 0], samples: 8 }));
-      shifter = at(-0.03, 0.016, -0.018);
+    if (m) frontLever = port; else rearLever = port;
+    if (!m || s.chainrings.length > 1) {
+      const sid = m ? 'front_shifter' : 'shifter';
+      b.add(sid, 'black', loft([{ p: at(-0.026, 0.014, -0.014), rx: 0.011, ry: 0.009 }, { p: at(-0.005, 0.022, -0.021), rx: 0.0185, ry: 0.0105 }, { p: at(0.018, 0.018, -0.019), rx: 0.0125, ry: 0.0085 }], { seg: 18, exp: 2.8, up: [0, 1, 0], samples: 12 }), lathe([[0.0112, -0.005], [0.0148, -0.005], [0.0148, 0.005], [0.0112, 0.005]], at(-0.018, 0, 0), tan, 22));
+      b.add(sid, 'alu', loft([{ p: at(0.006, 0.004, -0.026), rx: 0.006, ry: 0.0028 }, { p: at(0.03, -0.012, -0.03), rx: 0.0085, ry: 0.003 }, { p: at(0.043, -0.012, -0.029), rx: 0.0065, ry: 0.0026 }], { seg: 12, exp: 3, up: [0, 1, 0], samples: 8 }));
+      if (!m) shifter = at(-0.03, 0.016, -0.018);
     }
   }
   return { frontLever, rearLever, shifter };

@@ -196,17 +196,19 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 20
 
 /* Telefon: model u góry, dane w dolnym panelu */
 .sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; border-radius: 24px 24px 0 0; border-width: 1px 0 0; display: flex; flex-direction: column; height: 116px; transition: height .32s cubic-bezier(.2, .8, .2, 1); padding-bottom: env(safe-area-inset-bottom); }
-.sheet[data-size=half] { height: 48%; } .sheet[data-size=full] { height: 92%; } .sheet[data-dragging] { transition: none; }
+.sheet[data-size=half] { height: max(48%, 304px); } .sheet[data-size=full] { height: 92%; } .sheet[data-dragging] { transition: none; }
+.sheet[data-size=half] .panel-head { padding-block: 0 4px; } .sheet[data-size=half] .panel-actions { flex-direction: row; padding-block: 8px; } .sheet[data-size=half] .panel-actions > * { flex: 1; padding-inline: 8px; }
+[data-layout=phone]:has(.sheet[data-size=half]) .zoom button { height: 40px; min-height: 40px; }
 .sheet-handle { height: 28px; flex: none; display: grid; place-items: center; touch-action: none; cursor: grab; } .sheet-handle span { width: 42px; height: 5px; border-radius: 3px; background: rgb(255 255 255 / .34); }
 .sheet-tabs { margin: 0 14px 4px; flex: none; } .sheet-tabs button { flex: 1; }
 .sheet .panel-head { padding: 8px 8px 10px 18px; } .sheet h2 { font-size: 22px; } .sheet .panel-scroll { padding: 14px 18px 20px; } .sheet[data-size=peek] :is(.panel-scroll, .panel-actions, .tabs, .parts) { visibility: hidden; }
 [data-layout=phone] .dock { top: 0; bottom: auto; left: 0; right: 0; align-items: stretch; } [data-layout=phone] .dock .segmented { overflow-x: auto; scrollbar-width: none; } [data-layout=phone] .dock > .segmented { margin: 0 12px; } [data-layout=phone] .dock > .segmented button { flex: 1 0 auto; padding: 0 6px; font-size: 13px; }
 [data-layout=phone]:has(.sheet:not([data-size=peek])) .dock-tools { display: none; }
 [data-layout=phone] .dock-tools { order: 0; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; padding: 0 12px; scrollbar-width: none; pointer-events: auto; } [data-layout=phone] .dock-tools .segmented { overflow: visible; flex: none; }
-[data-layout=phone] .corner { top: auto; bottom: 130px; right: 10px; } [data-layout=phone]:has(.sheet[data-size=half]) .corner { bottom: calc(48% + 10px); } [data-layout=phone] .corner .settings-body { top: auto; bottom: 0; }
+[data-layout=phone] .corner { top: auto; bottom: 130px; right: 10px; } [data-layout=phone]:has(.sheet[data-size=half]) .corner { bottom: calc(max(48%, 304px) + 6px); } [data-layout=phone] .corner .settings-body { top: auto; bottom: 0; }
 [data-layout=phone]:has(.sheet[data-size=half]) .settings { display: none; }
-[data-layout=phone] .schematic { inset: 110px 12px auto; width: calc(100% - 24px); height: calc(100% - 250px); } [data-layout=phone]:has(.sheet[data-size=half]) .schematic { height: calc(52% - 125px); }
-[data-layout=phone] .loading { top: 38%; } [data-layout=phone] .stage-note { bottom: 130px; top: 90px; } [data-layout=phone]:has(.sheet[data-size=half]) .stage-note { bottom: 49%; }
+[data-layout=phone] .schematic { inset: 110px 12px auto; width: calc(100% - 24px); height: calc(100% - 250px); } [data-layout=phone]:has(.sheet[data-size=half]) .schematic { height: calc(100% - max(48%, 304px) - 125px); }
+[data-layout=phone] .loading { top: 38%; } [data-layout=phone] .stage-note { bottom: 130px; top: 90px; } [data-layout=phone]:has(.sheet[data-size=half]) .stage-note { bottom: max(49%, 310px); }
 @media (max-width: 899px) { .page-columns { grid-template-columns: minmax(0, 1fr); } .landing { grid-template-columns: minmax(0, 1fr); gap: 28px; } .login, .landing-brands { grid-column: 1; grid-row: auto; position: static; } .landing-about { grid-row: auto; }
   .landing-hero { min-height: 0; } .landing-hero img { position: static; width: calc(100% + 40px); max-width: none; margin: 0 -20px; height: auto; max-height: 46dvh; object-fit: cover; mask: linear-gradient(#000 70%, transparent); } .landing-title { padding: 0; margin-top: -26px; gap: 10px; max-width: none; } }
 @media (max-width: 719px) {

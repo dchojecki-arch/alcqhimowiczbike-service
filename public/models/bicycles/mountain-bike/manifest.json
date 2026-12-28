@@ -1,7 +1,7 @@
 {
   "id": "mountain-bike",
   "version": "1",
-  "label": "Górski hardtail (model demonstracyjny)",
+  "label": "Górski sztywny (model demonstracyjny)",
   "bicycleType": "mountain-bike",
   "demo": true,
   "file": "model.glb",

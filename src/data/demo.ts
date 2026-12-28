@@ -9,7 +9,7 @@ import { hashPassword } from '../backend/passwords';
 import { DEFAULT_SETTINGS } from '../domain/shop';
 import { emptySnapshot, MemoryStore, type Snapshot } from '../backend/store';
 import type { Bicycle, BicycleComponent, ReplacedPart, ServiceOrder, ServiceType, User } from '../domain/entities';
-import { COMPONENT_REGISTRY } from '../domain/registry';
+import { COMPONENT_REGISTRY, isStandardPart, TYPICAL_PARTS } from '../domain/registry';
 import type { ComponentStatus } from '../domain/status';
 
 export const DEMO_USERS = {
@@ -36,6 +36,8 @@ const BIKES: Bicycle[] = [
   bike('bic_road', 'cus_piotr', 'Demo', 'Road Disc', 'road-bike', 2023, 0),
   bike('bic_gravel', 'cus_piotr', 'Demo', 'Gravel 1x', 'gravel-bike', 2024, 0),
   bike('bic_nomodel', 'cus_piotr', 'Demo', 'Rower bez modelu 3D', 'city-bike', 2016, 0, null),
+  bike('bic_full', 'cus_anna', 'Demo', 'Enduro 150', 'full-suspension-bike', 2025, 0),
+  bike('bic_trek', 'cus_piotr', 'Demo', 'Tour 28', 'trekking-bike', 2023, 0),
 ];
 
 /** Części, których dany rower nie ma. Pozostałe opcjonalne trzeba wymienić jawnie w `has`. */
@@ -46,6 +48,8 @@ const HAS: Record<string, string[]> = {
   bic_road: ['front_fork', 'front_disc', 'rear_disc', 'front_brake_hose', 'rear_brake_hose', 'rear_derailleur', 'front_derailleur', 'shifter', 'front_shifter', 'shifter_controls', 'shift_cable', 'pedals', 'display', 'bottle_cage', 'bottle'],
   bic_gravel: ['front_fork', 'front_disc', 'rear_disc', 'front_brake_hose', 'rear_brake_hose', 'rear_derailleur', 'shifter', 'shifter_controls', 'shift_cable', 'pedals', 'display', 'bottle_cage', 'lights_front', 'lights_rear'],
   bic_nomodel: ['front_fork', 'pedals'],
+  bic_full: [...TYPICAL_PARTS['full-suspension-bike']],
+  bic_trek: [...TYPICAL_PARTS['trekking-bike'], 'bottle'],
 };
 
 type Fit = [manufacturer: string, model: string, catalog: string | null, specs?: Record<string, string>];
@@ -95,6 +99,17 @@ const HISTORY: Record<string, Step[]> = {
     ['headset', '2026-10-03', 'INSPECTION', 6350, 'ATTENTION', 'Lekki luz, skasowany. Do ponownej kontroli.', 0, undefined, 'ord_rd2'],
   ],
   bic_gravel: [['rear_wheel', '2026-09-14', 'ADJUSTMENT', 1450, 'GOOD', 'Centrowanie i wyrównanie naciągu szprych.', 7000, undefined, 'ord_gr1']],
+  bic_full: [
+    ['rear_shock', '2026-06-20', 'REPAIR', 640, 'GOOD', 'Serwis komory powietrznej: nowe uszczelki i smar.', 18000, undefined, 'ord_fs1'],
+    ['swingarm', '2026-06-20', 'INSPECTION', 640, 'GOOD', 'Spawy i okolice osi bez pęknięć.', 0, undefined, 'ord_fs1'],
+    ['suspension_bearings', '2026-11-18', 'INSPECTION', 1580, 'WORN', 'Łożyska głównego obrotu chroboczą, wyczuwalny luz boczny.', 0, undefined, 'ord_fs2', 'Wymień komplet łożysk zawieszenia przed sezonem.'],
+    ['shock_mounts', '2026-11-18', 'ADJUSTMENT', 1580, 'ATTENTION', 'Dokręcono dolną śrubę dampera. Tuleja ma lekki luz.', 3000, undefined, 'ord_fs2'],
+  ],
+  bic_trek: [
+    ['chain', '2026-05-28', 'CLEANING', 6100, 'GOOD', 'Czyszczenie i smarowanie napędu.', 4000, undefined, 'ord_tr1'],
+    ['rear_brake_pads', '2026-05-28', 'REPLACEMENT', 6100, 'REPLACED', 'Okładziny starte do blaszki. Założono nowe.', 9500, { name: 'Klocki hamulcowe' }, 'ord_tr1'],
+    ['luggage_rack', '2026-05-28', 'INSPECTION', 6100, 'ATTENTION', 'Jedna śruba mocująca była poluzowana, dokręcona.', 0, undefined, 'ord_tr1'],
+  ],
   bic_nomodel: [['chain', '2026-05-06', 'INSPECTION', 8100, 'ATTENTION', 'Wydłużenie 0,5%.', 0, undefined, 'ord_nm1']],
 };
 
@@ -105,6 +120,7 @@ const ORDERS: [string, string, string, string, 'OPEN' | 'CLOSED'][] = [
   ['ord_eb1', 'bic_ebike', 'Przegląd gwarancyjny', '2026-06-11', 'CLOSED'], ['ord_eb2', 'bic_ebike', 'Przegląd napędu', '2026-11-05', 'OPEN'],
   ['ord_rd1', 'bic_road', 'Hamulce i opona', '2026-07-19', 'CLOSED'], ['ord_rd2', 'bic_road', 'Kontrola sterów', '2026-10-03', 'CLOSED'],
   ['ord_gr1', 'bic_gravel', 'Centrowanie koła', '2026-09-14', 'CLOSED'], ['ord_nm1', 'bic_nomodel', 'Kontrola napędu', '2026-05-06', 'CLOSED'],
+  ['ord_fs1', 'bic_full', 'Serwis dampera', '2026-06-20', 'CLOSED'], ['ord_fs2', 'bic_full', 'Kontrola zawieszenia', '2026-11-18', 'OPEN'], ['ord_tr1', 'bic_trek', 'Przegląd przed sezonem', '2026-05-28', 'CLOSED'],
 ];
 
 export interface DemoPhoto { componentId: string; bicycleId: string; date: string; category: 'BEFORE' | 'DURING' | 'AFTER' | 'DAMAGE' | 'REPLACED_PART'; description: string; url: string; thumb: string }
@@ -123,7 +139,7 @@ export async function buildDemoSnapshot(photos: DemoPhoto[] = []): Promise<Snaps
   for (const b of BIKES) {
     const has = new Set(HAS[b.id]);
     // Rower miejski ma hamulce szczękowe, więc jego zespół hamulca nie zawiera tarczy.
-    snap.components.push(...COMPONENT_REGISTRY.filter((r) => !r.optional || has.has(r.componentId)).map((r): BicycleComponent => {
+    snap.components.push(...COMPONENT_REGISTRY.filter((r) => isStandardPart(r, b.type) || has.has(r.componentId)).map((r): BicycleComponent => {
       const f = FITTED[b.id]?.[r.componentId];
       return { id: `${b.id}__${r.componentId}`, bicycleId: b.id, componentRegistryId: r.componentId, manufacturer: f?.[0] ?? null, model: f?.[1] ?? null, catalogNumber: f?.[2] ?? null, serialNumber: null, installationDate: null, mileageAtInstallation: null, status: 'UNKNOWN', specifications: f?.[3] ?? {} };
     }));

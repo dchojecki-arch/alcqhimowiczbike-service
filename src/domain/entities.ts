@@ -31,11 +31,12 @@ export type Session = z.infer<typeof sessionSchema>;
 export const customerSchema = z.object({ id, name: z.string(), phone: z.string().nullable(), email: z.string().nullable() });
 export type Customer = z.infer<typeof customerSchema>;
 
-export const BICYCLE_TYPES = ['mountain-bike', 'road-bike', 'gravel-bike', 'city-bike', 'ebike'] as const;
+export const BICYCLE_TYPES = ['road-bike', 'gravel-bike', 'mountain-bike', 'full-suspension-bike', 'trekking-bike', 'city-bike', 'ebike'] as const;
 export const bicycleTypeSchema = z.enum(BICYCLE_TYPES);
 export type BicycleType = z.infer<typeof bicycleTypeSchema>;
 export const BICYCLE_TYPE_LABELS: Record<BicycleType, string> = {
-  'mountain-bike': 'Rower górski', 'road-bike': 'Rower szosowy', 'gravel-bike': 'Gravel', 'city-bike': 'Rower miejski', ebike: 'E-bike',
+  'road-bike': 'Rower szosowy', 'gravel-bike': 'Rower gravelowy', 'mountain-bike': 'Rower górski sztywny', 'full-suspension-bike': 'Rower górski full',
+  'trekking-bike': 'Rower trekkingowy', 'city-bike': 'Rower miejski', ebike: 'Rower elektryczny',
 };
 
 export const bicycleSchema = z.object({

@@ -2,9 +2,15 @@ import type { BikeSpec } from './bike';
 
 /** Modele demonstracyjne. Proporcje są typowe dla danego rodzaju roweru, bez odwołania do marki. */
 export const SPECS: BikeSpec[] = [
-  { id: 'mountain-bike', label: 'Górski hardtail', paint: { color: '#c9c4b8', metal: 0.35, rough: 0.38 }, accent: '#4b5b66',
+  { id: 'mountain-bike', label: 'Górski sztywny', paint: { color: '#c9c4b8', metal: 0.35, rough: 0.38 }, accent: '#4b5b66',
     R: 0.37, tireW: 0.061, rimDepth: 0.021, rimW: 0.035, tread: 'knob', bb: 0.312, cs: 0.435, reach: 0.455, stack: 0.625, ha: 66, sa: 75.5, ht: 0.11, rake: 0.044, seatTube: 0.42, saddleHeight: 0.71,
     fork: 'suspension', bar: 'riser', barWidth: 0.77, stem: 0.048, brake: 'disc', rotor: 0.18, chainrings: [32], cogs: [10, 12, 14, 16, 18, 21, 24, 28, 33, 39, 45, 51], cogInUse: 6, frameScale: 1, topTubeDrop: 0.035, extras: new Set() },
+  { id: 'full-suspension-bike', label: 'Górski full', paint: { color: '#5d7063', metal: 0.4, rough: 0.36 }, accent: '#a5784a',
+    R: 0.37, tireW: 0.063, rimDepth: 0.021, rimW: 0.036, tread: 'knob', bb: 0.335, cs: 0.448, reach: 0.47, stack: 0.625, ha: 64.5, sa: 76.5, ht: 0.11, rake: 0.044, seatTube: 0.43, saddleHeight: 0.7,
+    fork: 'suspension', bar: 'riser', barWidth: 0.78, stem: 0.042, brake: 'disc', rotor: 0.2, chainrings: [32], cogs: [10, 12, 14, 16, 18, 21, 24, 28, 33, 39, 45, 51], cogInUse: 6, frameScale: 1.02, topTubeDrop: 0.03, rearSuspension: true, extras: new Set() },
+  { id: 'trekking-bike', label: 'Trekkingowy', paint: { color: '#4f6878', metal: 0.45, rough: 0.35 }, accent: '#8fa3ad',
+    R: 0.352, tireW: 0.042, rimDepth: 0.021, rimW: 0.027, tread: 'file', bb: 0.282, cs: 0.45, reach: 0.39, stack: 0.615, ha: 70, sa: 73, ht: 0.16, rake: 0.05, seatTube: 0.51, saddleHeight: 0.71,
+    fork: 'rigid', bar: 'riser', barWidth: 0.64, stem: 0.075, brake: 'disc', rotor: 0.16, chainrings: [46, 30], cogs: [11, 13, 15, 17, 19, 21, 24, 28, 32, 36], cogInUse: 4, frameScale: 0.9, topTubeDrop: 0.035, extras: new Set(['bell', 'lights', 'mudguards', 'kickstand', 'rack', 'bottle']) },
   { id: 'road-bike', label: 'Szosa', paint: { color: '#a9b1ba', metal: 0.85, rough: 0.27 }, accent: '#5c6772',
     R: 0.338, tireW: 0.03, rimDepth: 0.046, rimW: 0.028, tread: 'slick', bb: 0.268, cs: 0.41, reach: 0.388, stack: 0.555, ha: 73, sa: 73.5, ht: 0.145, rake: 0.045, seatTube: 0.52, saddleHeight: 0.735,
     fork: 'rigid', bar: 'drop', barWidth: 0.42, stem: 0.1, brake: 'disc', rotor: 0.16, chainrings: [50, 34], cogs: [11, 12, 13, 14, 15, 17, 19, 21, 24, 27, 30], cogInUse: 5, frameScale: 0.88, topTubeDrop: 0.03, extras: new Set(['display', 'bottle']) },

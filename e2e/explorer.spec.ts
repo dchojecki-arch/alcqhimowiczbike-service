@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { distance, layout, open, openList, pick, settled, stage, technician } from './helpers';
+import { clickInModel, distance, open, openList, pick, settled, stage, technician } from './helpers';
 
 test('model wczytuje się, wybór części przybliża kamerę, a reset przywraca widok', async ({ page }) => {
   const errors = await open(page);
@@ -16,18 +16,7 @@ test('model wczytuje się, wybór części przybliża kamerę, a reset przywraca
 
 test('kliknięcie roweru wybiera część', async ({ page }) => {
   await open(page);
-  await settled(page);
-  // Technicznie opisana część ma na ekranie punkt, w który celujemy.
-  await page.locator('[data-mode=technical]').click();
-  await settled(page);
-  const label = page.locator('.labels [data-anchor=saddle]');
-  await expect(label).toBeVisible();
-  const at = (await layout(page)) === 'phone'
-    ? await label.boundingBox().then((b) => ({ x: b!.x + b!.width / 2, y: b!.y + b!.height / 2 }))
-    : await page.locator('line[data-line=saddle]').evaluate((l) => { const r = (l as SVGLineElement).ownerSVGElement!.getBoundingClientRect(); return { x: r.x + Number(l.getAttribute('x2')), y: r.y + Number(l.getAttribute('y2')) }; });
-  await page.locator('[data-mode=standard]').click();
-  await settled(page);
-  await (test.info().project.use.hasTouch ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+  await clickInModel(page, 'saddle');
   await expect(page.getByRole('heading', { level: 2, name: 'Siodło' })).toBeVisible();
 });
 
@@ -110,4 +99,17 @@ test('strona nie wychodzi poza ekran', async ({ page }) => {
   await openList(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await expect(stage(page)).toBeVisible();
+});
+
+test('przyciski panelu części są w całości widoczne', async ({ page }) => {
+  for (const [query, buttons] of [['?rola=klient&rower=bic_full', ['Zgłoś problem']], [`${technician}&rower=bic_full`, ['Dodaj wpis serwisowy', 'Zgłoś problem']]] as const) {
+    await open(page, query);
+    await pick(page, 'rear_shock', 'Damper');
+    await settled(page);
+    const limit = (await stage(page).boundingBox())!;
+    for (const name of buttons) {
+      const b = (await page.getByRole('button', { name }).boundingBox())!;
+      expect(b.y + b.height, name).toBeLessThanOrEqual(limit.y + limit.height);
+    }
+  }
 });

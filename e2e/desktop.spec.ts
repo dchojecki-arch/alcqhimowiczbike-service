@@ -101,7 +101,7 @@ test('tryby zmieniają się bez przeładowania i szanują ograniczenie ruchu', a
   expect(await distance(page)).toBeCloseTo(d, 1);
 });
 
-for (const [id, name] of [['bic_ebike', 'Silnik'], ['bic_road', 'Przednia przerzutka'], ['bic_gravel', 'Widelec'], ['bic_city', 'Dzwonek']] as const)
+for (const [id, name] of [['bic_ebike', 'Silnik'], ['bic_road', 'Przednia przerzutka'], ['bic_gravel', 'Widelec'], ['bic_city', 'Dzwonek'], ['bic_full', 'Wahacz'], ['bic_trek', 'Bagażnik']] as const)
   test(`inny typ roweru: ${id}`, async ({ page }) => {
     const errors = await open(page, `${technician}&rower=${id}`);
     await expect(stage(page)).toHaveAttribute('data-model', 'ready');
@@ -110,3 +110,17 @@ for (const [id, name] of [['bic_ebike', 'Silnik'], ['bic_road', 'Przednia przerz
     await expect(page.getByRole('heading', { level: 2 })).toContainText(name);
     expect(errors).toEqual([]);
   });
+
+test('damper w modelu 3D przyjmuje kliknięcie', async ({ page }) => {
+  await open(page, `${technician}&rower=bic_full`);
+  await pick(page, 'rear_shock', 'Damper');
+  await settled(page);
+  // Kamera ustawia część na środku wolnego miejsca. Kliknięcie obok zmieniłoby wybór albo go usunęło.
+  const [list, panel, dock] = await Promise.all(['.list', '.side', '.dock'].map(async (s) => (await page.locator(s).first().boundingBox())!));
+  const top = (await stage(page).boundingBox())!.y;
+  await page.mouse.click((list!.x + list!.width + panel!.x) / 2, (top + dock!.y) / 2);
+  await page.waitForTimeout(400);
+  await expect(page.getByRole('heading', { level: 2, name: 'Damper' })).toBeVisible();
+  await page.mouse.click(list!.x + list!.width + 24, dock!.y - 24);
+  await expect(page.getByRole('heading', { level: 2, name: 'Damper' })).toBeHidden();
+});

@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { ServiceError } from '../backend/errors';
 import type { BikeRepository } from '../data/repository';
 import { useQuery } from '../data/query';
-import type { Permission } from '../domain/entities';
+import { BICYCLE_TYPE_LABELS, type Permission } from '../domain/entities';
 import { BicycleExplorer, downloadFile } from '../ui/BicycleExplorer';
 import type { Notify, SaveFile } from '../ui/context';
 import { Icon, type IconName } from '../ui/Icon';
@@ -87,7 +87,7 @@ function Shell({ backend, repository, onAgain }: { backend: AppBackend; reposito
     <div className="app">
       <header className="topbar">
         <h1>Bike Service OS</h1>
-        {current && <label className="bike-picker"><span className="sr-only">Rower</span><select id="bike" value={current.bicycle.id} onChange={(e) => { setPart(undefined); setPicked(e.target.value); }}>{bikes.data!.map(({ bicycle: b, customerName }) => <option key={b.id} value={b.id}>{b.brand} {b.model}{s?.user.role === 'technician' ? `, ${customerName}` : ''}</option>)}</select></label>}
+        {current && <label className="bike-picker"><span className="sr-only">Rower</span><select id="bike" value={current.bicycle.id} onChange={(e) => { setPart(undefined); setPicked(e.target.value); }}>{[...Map.groupBy(bikes.data!, (x) => x.bicycle.type)].map(([type, list]) => <optgroup key={type} label={BICYCLE_TYPE_LABELS[type]}>{list.map(({ bicycle: b, customerName }) => <option key={b.id} value={b.id}>{b.brand} {b.model}{s?.user.role === 'technician' ? `, ${customerName}` : ''}</option>)}</optgroup>)}</select></label>}
         {backend.demo && <p className="demo-badge" title="Osoby, rowery i wpisy są zmyślone. Model 3D jest poglądowy i nie przedstawia żadnej marki.">Dane demonstracyjne</p>}
         <div className="topbar-end">
           {backend.demo && s && <div className="segmented role" role="group" aria-label="Panel">{([['client', 'Klient'], ['technician', 'Serwisant']] as const).map(([r, label]) => <button key={r} type="button" aria-pressed={s.user.role === r} onClick={() => { if (s.user.role !== r) void swap(r); }}>{label}</button>)}</div>}

@@ -8,6 +8,7 @@ import type { BicycleType } from './entities';
  */
 export const GROUPS = {
   frame: 'Rama',
+  suspension: 'Tylne zawieszenie',
   front: 'Przód roweru',
   rear: 'Tył roweru',
   drivetrain: 'Napęd',
@@ -105,8 +106,9 @@ function wheelSide(side: 'front' | 'rear'): RegistryEntry[] {
     part(`${side}_tire`, `${adjF} opona`, g, 'wheels', { optional: false, viewDirection: right, explode: base, serviceInterval: every(6, 2500), care: 'Sprawdzaj ciśnienie przed jazdą. Wymień oponę, gdy widać oplot lub pęknięcia boków.', specFields: ['Rozmiar', 'Ciśnienie', 'System'], mesh: [`Tire_${Side}`, `Tyre_${Side}`] }),
     part(`${side}_brake`, `${adj} układ hamulcowy`, g, 'brakes', { children: [`${side}_disc`, `${side}_brake_caliper`, `${side}_brake_pads`, `${side}_brake_lever`, `${side}_brake_hose`], optional: false, viewDirection: left, serviceInterval: every(12, 2000), care: 'Przed jazdą naciśnij obie dźwignie i sprawdź, czy hamulec łapie pewnie.', specFields: ['Typ', 'Płyn'] }),
     part(`${side}_disc`, `${adjF} tarcza hamulcowa`, g, 'brakes', { viewDirection: left, explode: add(base, [0, 0, -0.34]), serviceInterval: every(12, 4000), care: BRAKE_CARE.disc, specFields: ['Średnica', 'Mocowanie', 'Grubość minimalna'], mesh: [`Rotor_${Side}`] }),
-    part(`${side}_brake_caliper`, `${adj} zacisk hamulca`, g, 'brakes', { optional: false, viewDirection: left, explode: add(base, f ? [0.1, 0.1, -0.46] : [0.02, 0.16, -0.46]), serviceInterval: every(12, 4000), care: BRAKE_CARE.caliper, specFields: ['Tłoczki', 'Mocowanie'], mesh: [`Caliper_${Side}`] }),
-    part(`${side}_brake_pads`, `${adjN} klocki hamulcowe`, g, 'brakes', { optional: false, viewDirection: left, explode: add(base, f ? [0.1, 0.22, -0.46] : [0.02, 0.28, -0.46]), serviceInterval: every(6, 1500), care: BRAKE_CARE.pads, specFields: ['Mieszanka', 'Kształt'], mesh: [`BrakePads_${Side}`] }),
+    // Przedni zacisk i klocki widać od strony ramy. Z przodu zasłania je goleń widelca.
+    part(`${side}_brake_caliper`, `${adj} zacisk hamulca`, g, 'brakes', { optional: false, viewDirection: f ? [-0.9, 0.3, -0.9] : left, explode: add(base, f ? [0.1, 0.1, -0.46] : [0.02, 0.16, -0.46]), serviceInterval: every(12, 4000), care: BRAKE_CARE.caliper, specFields: ['Tłoczki', 'Mocowanie'], mesh: [`Caliper_${Side}`] }),
+    part(`${side}_brake_pads`, `${adjN} klocki hamulcowe`, g, 'brakes', { optional: false, viewDirection: f ? [-1, 0.2, -0.3] : left, explode: add(base, f ? [0.1, 0.22, -0.46] : [0.02, 0.28, -0.46]), serviceInterval: every(6, 1500), care: BRAKE_CARE.pads, specFields: ['Mieszanka', 'Kształt'], mesh: [`BrakePads_${Side}`] }),
     part(`${side}_brake_lever`, `${adjF} dźwignia hamulca`, [side, 'cockpit'], 'brakes', { optional: false, viewDirection: f ? [0.6, 0.6, -0.8] : [0.6, 0.6, 0.8], explode: [0.22, 0.24, f ? -0.12 : 0.12], serviceInterval: every(12, 4000), care: BRAKE_CARE.lever, specFields: ['Strona', 'Regulacja'], mesh: [`Lever_${Side}`] }),
     part(`${side}_brake_hose`, `${adj} przewód hamulcowy`, g, 'brakes', { viewDirection: f ? FL : L, explode: f ? [0.3, 0.12, -0.2] : [0, 0.05, -0.3], serviceInterval: every(24, null), care: BRAKE_CARE.hose, specFields: ['Typ'], mesh: [`Hose_${Side}`] }),
   ];
@@ -121,6 +123,12 @@ export const COMPONENT_REGISTRY: readonly RegistryEntry[] = [
   part('rear_triangle', 'Tylny trójkąt', ['frame'], 'frame', { ...FRAME, children: ['chain_stays', 'seat_stays'], viewDirection: RR }),
   part('chain_stays', 'Dolne widełki', ['frame'], 'frame', { ...FRAME, viewDirection: RL }),
   part('seat_stays', 'Górne widełki', ['frame'], 'frame', { ...FRAME, viewDirection: RL }),
+  part('rear_suspension', 'Tylne zawieszenie', ['suspension'], 'suspension', { children: ['rear_shock', 'shock_mounts', 'swingarm', 'rocker_link', 'suspension_bearings'], viewDirection: R, serviceInterval: every(12, 2500), care: 'Unieś rower za siodło i sprawdź, czy tył nie stuka. Stuk oznacza luz w łożyskach lub mocowaniu dampera.', specFields: ['Skok', 'Typ zawieszenia'] }),
+  part('rear_shock', 'Damper', ['suspension'], 'suspension', { viewDirection: [0.25, 0.15, 1], explode: [0.08, 0.02, 0.4], serviceInterval: every(6, 1500), care: 'Po jeździe przetrzyj tłok miękką szmatką. Ciśnienie sprawdzaj pompką do amortyzatorów, bo zwykła nie ma odpowiedniego zakresu.', specFields: ['Długość i skok', 'Ciśnienie', 'SAG'], mesh: ['Damper', 'Shock'] }),
+  part('shock_mounts', 'Mocowanie dampera', ['suspension'], 'suspension', { viewDirection: [0.25, 0.15, 1], explode: [0.08, 0.02, 0.56], serviceInterval: every(12, 2500), care: 'Śruby dokręcaj momentem podanym przez producenta ramy. Zużyte tuleje powodują stuki.', specFields: ['Wymiar tulei', 'Moment dokręcenia'] }),
+  part('swingarm', 'Wahacz', ['suspension', 'rear'], 'suspension', { viewDirection: RL, explode: [-0.2, 0.03, 0], serviceInterval: every(12, 5000), care: 'Obejrzyj spawy i okolice osi. Wahacz nie powinien ruszać się na boki.', specFields: ['Materiał', 'Oś'] }),
+  part('rocker_link', 'Łącznik zawieszenia', ['suspension'], 'suspension', { viewDirection: [-0.1, 0.25, -1], explode: [-0.02, 0.14, -0.3], serviceInterval: every(12, 2500), care: 'Sprawdź dokręcenie śrub i szukaj pęknięć przy otworach.', specFields: ['Materiał'] }),
+  part('suspension_bearings', 'Łożyska zawieszenia', ['suspension'], 'suspension', { viewDirection: [-0.1, 0.2, -1], explode: [-0.02, 0.03, -0.42], serviceInterval: every(12, 2500), care: 'Nie kieruj na nie myjki ciśnieniowej. Opór lub chrobotanie przy ruchu wahacza oznacza wymianę.', specFields: ['Rozmiar', 'Liczba'] }),
   part('headset', 'Stery', ['frame', 'cockpit'], 'cockpit', { optional: false, viewDirection: FR, explode: [0.12, 0.13, 0], serviceInterval: every(12, 5000), care: 'Zaciśnij przedni hamulec i porusz rowerem w przód i w tył. Stukanie oznacza luz.', specFields: ['Standard'] }),
   part('bottom_bracket', 'Suport', ['frame', 'drivetrain'], 'drivetrain', { optional: false, explode: [0, -0.16, 0.16], serviceInterval: every(12, 5000), care: 'Chwyć ramiona korby i porusz nimi na boki. Nie powinno być luzu ani chrobotania.', specFields: ['Standard', 'Szerokość mufy'] }),
 
@@ -193,11 +201,18 @@ export function leafIds(id: string): string[] {
 export const parentAssembly = (id: string): RegistryEntry | undefined =>
   COMPONENT_REGISTRY.find((e) => e.children?.includes(id));
 
+/** W rowerze full tylny trójkąt zastępuje ruchomy wahacz. */
+const FIXED_REAR = new Set(['rear_triangle', 'chain_stays', 'seat_stays']);
+/** Części, które ma każdy rower danego rodzaju. Pozostałe wybiera serwisant. */
+export const isStandardPart = (r: RegistryEntry, type: BicycleType) => !r.optional && !(type === 'full-suspension-bike' && FIXED_REAR.has(r.componentId));
+
 const COMMON = ['front_brake_hose', 'rear_brake_hose', 'rear_derailleur', 'shifter', 'shifter_controls', 'shift_cable', 'pedals'];
 const DISCS = ['front_disc', 'rear_disc'];
 /** Podpowiedź przy dodawaniu roweru: części, które zwykle ma dany rodzaj. Serwisant może ją zmienić. */
 export const TYPICAL_PARTS: Record<BicycleType, readonly string[]> = {
   'mountain-bike': [...COMMON, ...DISCS, 'suspension_fork'],
+  'full-suspension-bike': [...COMMON, ...DISCS, 'suspension_fork', 'rear_suspension', 'rear_shock', 'shock_mounts', 'swingarm', 'rocker_link', 'suspension_bearings'],
+  'trekking-bike': [...COMMON, ...DISCS, 'front_fork', 'front_derailleur', 'front_shifter', 'bell', 'lights_front', 'lights_rear', 'mudguards', 'kickstand', 'luggage_rack', 'bottle_cage'],
   'road-bike': [...COMMON, ...DISCS, 'front_fork', 'front_derailleur', 'front_shifter', 'bottle_cage'],
   'gravel-bike': [...COMMON, ...DISCS, 'front_fork', 'bottle_cage'],
   'city-bike': [...COMMON, 'front_fork', 'bell', 'lights_front', 'lights_rear', 'mudguards', 'kickstand', 'luggage_rack'],

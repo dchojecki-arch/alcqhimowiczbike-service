@@ -34,7 +34,7 @@ const encode = (page, png, { width, height, worn = false, caption = '' }) => pag
 }, { png, width, height, worn, caption });
 const save = (path, b64) => writeFile(path, Buffer.from(b64, 'base64'));
 
-const thumbs = ['mountain-bike', 'road-bike', 'gravel-bike', 'city-bike', 'ebike'].map((m) => async () => {
+const thumbs = (process.env.ONLY?.split(',') ?? ['mountain-bike', 'full-suspension-bike', 'road-bike', 'gravel-bike', 'trekking-bike', 'city-bike', 'ebike']).map((m) => async () => {
   const { page, png } = await capture(m, null, { width: 960, height: 640 });
   await save(`public/models/bicycles/${m}/thumbnail.webp`, await encode(page, png, { width: 480, height: 320 }));
   await page.close();
@@ -48,6 +48,6 @@ const shots = [['mountain-bike', 'front_tire'], ['mountain-bike', 'front_brake_p
   }
   await page.close();
 });
-const jobs = [...thumbs, ...shots];
+const jobs = process.env.ONLY ? thumbs : [...thumbs, ...shots];
 await Promise.all([0, 1, 2].map(async () => { for (let j = jobs.shift(); j; j = jobs.shift()) await j(); }));
 await browser.close();

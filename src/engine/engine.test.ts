@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { Box3, BoxGeometry, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import { Box3, BoxGeometry, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { describe, expect, it } from 'vitest';
@@ -11,6 +11,7 @@ import { CAMERA_VIEWS } from './cameraTypes';
 import { layoutLabels } from './labelLayout';
 import { modelManifestSchema, schematicSchema, type ModelManifest } from './manifest';
 import { applyExplode, partBox, prepareModel } from './modelLoader';
+import { enableFastRaycast, pickAt } from './picker';
 import { FrameMonitor, initialTier } from './quality';
 import { visualState } from './visualState';
 
@@ -50,6 +51,26 @@ describe.each(BICYCLE_TYPES)('model %s', (type) => {
     }
     m.dispose();
   }, 20_000);
+  it('każdą część można trafić kursorem w jej własnym ujęciu', async () => {
+    const m = await load(type);
+    m.root.updateMatrixWorld(true);
+    const obstacles = [...m.parts.values()].flatMap((p) => p.obstacles);
+    const meshes = [...m.parts.values()].flatMap((p) => p.meshes);
+    enableFastRaycast(meshes);
+    const view: Viewport = { width: 1000, height: 700, fov: 32, insets: { top: 0, right: 0, bottom: 0, left: 0 } };
+    const rect = { left: 0, top: 0, width: view.width, height: view.height };
+    const camera = new PerspectiveCamera(view.fov, view.width / view.height, 0.01, 50);
+    const unreachable = [...m.parts.values()].filter((p) => {
+      const pose = focusPose(p.box, p.viewDirection, view, obstacles);
+      camera.position.copy(pose.position);
+      camera.lookAt(pose.target);
+      camera.updateMatrixWorld();
+      for (let y = 100; y < 600; y += 10) for (let x = 200; x < 800; x += 10) if (pickAt(x, y, rect, camera, meshes, 0) === p.id) return false;
+      return true;
+    }).map((p) => p.id);
+    expect(unreachable).toEqual([]);
+    m.dispose();
+  }, 60_000);
   it('widok rozłożony wraca dokładnie do złożonego', async () => {
     const m = await load(type);
     const before = [...m.parts.values()].map((p) => p.nodes[0]!.object.position.toArray());

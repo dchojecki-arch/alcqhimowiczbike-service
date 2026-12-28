@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 export const stage = (p: Page) => p.locator('.stage');
 export const layout = (p: Page) => p.locator('.explorer').getAttribute('data-layout');
@@ -27,3 +27,19 @@ export async function settled(p: Page) {
   await expect(async () => { const now = `${await stage(p).getAttribute('data-camera-distance')}/${await stage(p).getAttribute('data-camera-azimuth')}`; const same = now === last; last = now; expect(same).toBe(true); }).toPass({ intervals: [350], timeout: 15_000 });
 }
 export const technician = '?rola=serwisant';
+
+/** Klika część w scenie 3D, a nie na liście. Położenie na ekranie bierze z opisów widoku technicznego. */
+export async function clickInModel(page: Page, id: string) {
+  await settled(page);
+  // Technicznie opisana część ma na ekranie punkt, w który celujemy.
+  await page.locator('[data-mode=technical]').click();
+  await settled(page);
+  const label = page.locator(`.labels [data-anchor=${id}]`);
+  await expect(label).toBeVisible();
+  const at = (await layout(page)) === 'phone'
+    ? await label.boundingBox().then((b) => ({ x: b!.x + b!.width / 2, y: b!.y + b!.height / 2 }))
+    : await page.locator(`line[data-line=${id}]`).evaluate((l) => { const r = (l as SVGLineElement).ownerSVGElement!.getBoundingClientRect(); return { x: r.x + Number(l.getAttribute('x2')), y: r.y + Number(l.getAttribute('y2')) }; });
+  await page.locator('[data-mode=standard]').click();
+  await settled(page);
+  await (test.info().project.use.hasTouch ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+}

@@ -1,5 +1,5 @@
 import type { Bicycle, BicycleComponent, User } from '../domain/entities';
-import { COMPONENT_REGISTRY, getRegistryEntry, requireRegistryEntry } from '../domain/registry';
+import { COMPONENT_REGISTRY, isStandardPart, getRegistryEntry, requireRegistryEntry } from '../domain/registry';
 import {
   addWarrantyInput, completeInspectionInput, contactInput, createBicycleInput, decideEstimateInput, DEFAULT_SETTINGS, earnsStamp, estimateRefInput, estimateTotal, inspectionState, loyaltyInput, messageInput,
   saveComponentInput, saveEstimateInput, shopSettingsSchema,
@@ -360,7 +360,7 @@ export function createShopService({ store, now, newId, guards, passwordIteration
         while ((await tx.find('bicycles', { number })).length) number = newBikeNumber();
         const bike: Bicycle = { id: newId(), customerId: customer.id, number, model3DId: facts.type, ...facts };
         await tx.insert('bicycles', bike);
-        for (const r of COMPONENT_REGISTRY) if (!r.optional || optionalParts.includes(r.componentId))
+        for (const r of COMPONENT_REGISTRY) if (isStandardPart(r, facts.type) || optionalParts.includes(r.componentId))
           await tx.insert('components', { id: newId(), bicycleId: bike.id, componentRegistryId: r.componentId, manufacturer: null, model: null, catalogNumber: null, serialNumber: null, installationDate: null, mileageAtInstallation: null, status: 'UNKNOWN', specifications: {} });
         await audit(tx, user, 'bicycle.create', 'bicycles', bike.id, `${label(bike)}, ${number}`);
         return { bicycleId: bike.id, number, password, customerName: customer.name };

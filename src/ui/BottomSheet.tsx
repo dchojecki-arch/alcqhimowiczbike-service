@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export type SheetSize = 'peek' | 'half' | 'full';
+/** Najniższa wysokość połowy panelu, przy której mieszczą się nagłówek, zakładki i przyciski. Ta sama wartość jest w styles.css. */
+const HALF_MIN = 304;
 const ORDER: SheetSize[] = ['peek', 'half', 'full'];
 
 /** Dolny panel na telefonie. Rozmiar zmienia przeciągnięcie uchwytu albo przycisk. */
@@ -13,7 +15,7 @@ export function BottomSheet({ size, onSize, onHeight, children }: { size: SheetS
   useEffect(() => {
     const parent = ref.current?.parentElement;
     if (!parent) return;
-    const send = () => report.current({ peek: 116, half: parent.clientHeight * 0.48, full: parent.clientHeight * 0.48 }[size]);
+    const send = () => { const half = Math.max(parent.clientHeight * 0.48, HALF_MIN); report.current(size === 'peek' ? 116 : half); };
     send();
     const ro = new ResizeObserver(send);
     ro.observe(parent);
