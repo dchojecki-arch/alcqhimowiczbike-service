@@ -85,7 +85,7 @@ export async function buildServiceBookPdf(book: ServiceBook, demo = false, fonts
 
   w.heading('Stan części');
   const known = book.components.filter((c) => c.component.status !== 'UNKNOWN');
-  if (known.length) w.facts(known.map((c): [string, string] => [STATUS_STYLES[c.component.status].label, requireRegistryEntry(c.component.componentRegistryId).displayName]));
+  if (known.length) w.facts(known.map((c): [string, string] => [requireRegistryEntry(c.component.componentRegistryId).displayName, STATUS_STYLES[c.component.status].label]));
   else w.text('Brak zapisanych statusów.');
 
   w.heading('Zalecenia');
@@ -103,11 +103,11 @@ export async function buildServiceBookPdf(book: ServiceBook, demo = false, fonts
 
 function entry(w: Writer, e: HistoryItem) {
   w.rule(6);
-  w.keep(70);
+  w.keep(150);
   w.text(`${formatDate(e.serviceDate)}  ${requireRegistryEntry(e.componentId).displayName}`, { size: 11, bold: true, gap: 1 });
   w.text(`${SERVICE_TYPE_LABELS[e.serviceType]}. ${e.description}`, { gap: 4 });
   w.facts([
-    ['Status', `${STATUS_STYLES[e.statusBefore].label}, po usłudze: ${STATUS_STYLES[e.statusAfter].label.toLowerCase()}`], ['Przebieg', formatKm(e.mileage)], ['Serwisant', e.technicianName], ['Koszt', formatMoney(e.cost)],
+    ['Status przed', STATUS_STYLES[e.statusBefore].label], ['Status po', STATUS_STYLES[e.statusAfter].label], ['Przebieg', formatKm(e.mileage)], ['Serwisant', e.technicianName], ['Koszt', formatMoney(e.cost)],
     ...(e.order ? [['Zlecenie', `${e.order.number}, ${e.order.title}`] as [string, string]] : []),
     ...e.replacedParts.map((p): [string, string] => ['Wymieniona część', [p.name, p.manufacturer, p.model, p.catalogNumber].filter(Boolean).join(', ')]),
     ...(e.revision > 1 ? [['Korekta', `Wersja ${e.revision}. Powód: ${e.correctionReason}`] as [string, string]] : []),

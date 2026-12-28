@@ -38,7 +38,14 @@ function DemoApp() {
 }
 
 const httpRepository = createHttpRepository(import.meta.env.VITE_API_URL || '/api');
-function HttpApp() { return <Shell repository={httpRepository} demo={false} />; }
+function HttpApp() {
+  const [login, setLogin] = useState(0);
+  const session = useQuery(`login/${login}`, () => httpRepository.getSession());
+  async function enter(userId: string) { await fetch('/api/dev/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId }) }); setLogin((n) => n + 1); }
+  // Wybór konta istnieje tylko w wersji deweloperskiej. Kompilacja produkcyjna usuwa ten kod.
+  const accounts = import.meta.env.DEV && <div className="segmented role" role="group" aria-label="Konto testowe">{Object.values(DEMO_USERS).map((u) => <button key={u.id} type="button" aria-pressed={session.data?.user.id === u.id} onClick={() => void enter(u.id)}>{u.name}</button>)}</div>;
+  return <Shell key={session.data?.user.id ?? login} repository={httpRepository} demo={false}>{accounts || undefined}</Shell>;
+}
 
 function Shell({ repository, demo, children }: { repository: BikeRepository; demo: boolean; children?: React.ReactNode }) {
   const session = useQuery('session', () => repository.getSession());
