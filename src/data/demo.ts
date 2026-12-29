@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS } from '../domain/shop';
 import { addDays, DEFAULT_BOOKING, shopDay, slotsFor } from '../domain/workshop';
 import { emptySnapshot, MemoryStore, type Snapshot } from '../backend/store';
 import type { Bicycle, BicycleComponent, ReplacedPart, ServiceOrder, ServiceType, User } from '../domain/entities';
-import { COMPONENT_REGISTRY, isStandardPart, TYPICAL_PARTS } from '../domain/registry';
+import { COMPONENT_REGISTRY, isStandardPart, modelManifestUrl, TYPICAL_PARTS } from '../domain/registry';
 import type { ComponentStatus } from '../domain/status';
 
 export const DEMO_USERS = {
@@ -235,13 +235,11 @@ async function addWorkshop(s: Service, today: string, at: (iso: string) => void)
   await visit(PIOTR, 'bic_gravel', open[1]!, slotsFor(DEFAULT_BOOKING, open[1]!)[3]!, 'Mały serwis', 'Tylne koło znów bije.');
 }
 
-export const demoManifestUrl = (base: string) => (model3DId: string) => `${base}models/bicycles/${encodeURIComponent(model3DId)}/manifest.json`;
-
 /** Kompletna aplikacja w pamięci przeglądarki: reguły, logowanie i dane demonstracyjne. */
 export async function createDemoApp(base: string, photos: DemoPhoto[], photoStorage?: PhotoStorage) {
   const store = new MemoryStore(await buildDemoSnapshot(photos));
   return {
-    service: createBikeService({ store, photos: photoStorage, passwordIterations: DEMO_ITERATIONS, resolveManifestUrl: demoManifestUrl(base) }),
+    service: createBikeService({ store, photos: photoStorage, passwordIterations: DEMO_ITERATIONS, resolveManifestUrl: modelManifestUrl(base) }),
     auth: createAuth({ store, iterations: DEMO_ITERATIONS }),
   };
 }

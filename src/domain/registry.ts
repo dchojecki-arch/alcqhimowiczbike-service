@@ -218,3 +218,6 @@ export const TYPICAL_PARTS: Record<BicycleType, readonly string[]> = {
   'city-bike': [...COMMON, 'front_fork', 'bell', 'lights_front', 'lights_rear', 'mudguards', 'kickstand', 'luggage_rack'],
   ebike: [...COMMON, ...DISCS, 'suspension_fork', 'motor', 'battery', 'motor_controller', 'display_unit', 'wiring', 'charging_port', 'torque_sensor'],
 };
+
+/** Adres opisu modelu 3D w plikach statycznych aplikacji. */
+export const modelManifestUrl = (base: string) => (model3DId: string) => `${base}models/bicycles/${encodeURIComponent(model3DId)}/manifest.json`;

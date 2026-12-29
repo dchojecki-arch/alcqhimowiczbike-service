@@ -77,7 +77,7 @@ function check<N extends RouteName>(name: N, data: unknown) {
 type Fetch = typeof fetch;
 const browserFetch: Fetch = (...a) => fetch(...a);
 
-async function request(fetchImpl: Fetch, url: string, method: 'GET' | 'POST', body?: unknown): Promise<unknown> {
+export async function request(fetchImpl: Fetch, url: string, method: 'GET' | 'POST', body?: unknown): Promise<unknown> {
   let res: Response;
   try {
     res = await fetchImpl(url, { method, credentials: 'same-origin', ...(method === 'POST' ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) } : {}) });

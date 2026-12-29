@@ -32,6 +32,20 @@ npm run dev:http       # http://localhost:5173
 
 Dane demonstracyjne: klient `KL-100001` / `demo-klient-2026`, serwisant `serwis` / `demo-serwis-2026`.
 
+## Wersja w Base44
+
+Folder `base44` przenosi tę samą aplikację do projektu Base44 „Alchimowicz BIKE”. Dane leżą w encjach Base44, zdjęcia w prywatnych plikach, a serwer to trasa `/api/public-routes/serwis`.
+
+```bash
+npx tsx base44/build.ts <katalog projektu Base44>   # składa kod JavaScript, encje i pliki publiczne
+```
+
+Potem w katalogu projektu trzeba wykonać `npm install`, `npm run lint` i `npm run build`. Pierwszy składany projekt potrzebuje pakietów `three@^0.187 gsap @react-three/fiber @react-three/drei @react-three/postprocessing postprocessing zustand pdf-lib @pdf-lib/fontkit three-mesh-bvh`.
+
+- Właściciel wchodzi przyciskiem „Wejście właściciela serwisu” na konto Base44 z rolą administratora. Konta serwisantów zakłada w widoku Serwis.
+- Przełącznik „Dane demo” pokazuje zmyślony serwis w pamięci przeglądarki. Nie wysyła niczego do bazy.
+- `BASE44_DIR=<katalog> npx playwright test -c playwright.base44.config.ts` sprawdza zbudowany projekt. Platformę zastępuje wtedy `base44/platform.ts`, bez dostępu do konta.
+
 ## Prawdziwa baza
 
 `DATABASE_URL` przełącza serwer na zewnętrznego Postgresa po wykonaniu migracji z `supabase/migrations`. Baza jest wtedy pusta, więc załóż pierwsze konto serwisanta:

@@ -116,9 +116,10 @@ function Shell({ backend, repository, onAgain, demoSwitch }: { backend: AppBacke
       <header className="topbar">
         <h1><Logo /></h1>
         {found && <label className="bike-picker"><span className="sr-only">Rower</span><select id="bike" value={found.bicycle.id} onChange={(e) => { setPart(undefined); setPicked(e.target.value); }}>{[...Map.groupBy(bikes.data!, (x) => x.bicycle.type)].map(([type, list]) => <optgroup key={type} label={BICYCLE_TYPE_LABELS[type]}>{list.map(({ bicycle: b, customerName }) => <option key={b.id} value={b.id}>{b.brand} {b.model}{s?.user.role === 'technician' ? `, ${customerName}` : ''}</option>)}</optgroup>)}</select></label>}
-        {backend.demo && <p className="demo-badge" title="Osoby, rowery i wpisy są zmyślone. Model 3D jest poglądowy i nie przedstawia żadnej marki.">Dane demonstracyjne</p>}
+        {/* Przełącznik sam mówi, że dane są demonstracyjne. */}
+        {demoSwitch && (demoSwitch.on || s?.permissions.includes('shop:manage')) && <DemoToggle value={demoSwitch} />}
+        {backend.demo && !demoSwitch && <p className="demo-badge" title="Osoby, rowery i wpisy są zmyślone. Model 3D jest poglądowy i nie przedstawia żadnej marki.">Dane demonstracyjne</p>}
         <div className="topbar-end">
-          {demoSwitch && (demoSwitch.on || s?.permissions.includes('shop:manage')) && <DemoToggle value={demoSwitch} />}
           {backend.demo && s && <div className="segmented role" role="group" aria-label="Panel">{([['client', 'Klient'], ['technician', 'Serwisant']] as const).map(([r, label]) => <button key={r} type="button" aria-pressed={s.user.role === r} onClick={() => { if (s.user.role !== r) void swap(r); }}>{label}</button>)}</div>}
           {app && <Bell list={notices.data ?? []} />}
           {s && <AccountMenu user={s.user} account={backend.account} notify={notify} onLeave={leave} />}

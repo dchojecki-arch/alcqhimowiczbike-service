@@ -1,0 +1,107 @@
+import { expect, test, type Page } from '@playwright/test';
+import { pick, stage } from './helpers';
+
+/** Wersja dla Base44: zbudowany projekt działa w środowisku Workers, a platformę zastępuje base44/platform.ts. */
+const API = '/api/public-routes/serwis';
+async function signIn(page: Page, login: string, password: string) {
+  await page.getByLabel('Numer klienta').fill(login);
+  await page.getByLabel('Hasło', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Zaloguj się' }).click();
+}
+async function signOut(page: Page) {
+  await page.getByRole('button', { name: 'Konto' }).click();
+  await page.getByRole('button', { name: 'Wyloguj się' }).click();
+  await expect(page.getByLabel('Numer klienta')).toBeVisible();
+}
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Widoki' });
+async function addCustomer(page: Page, name: string, model: string) {
+  await nav(page).getByRole('button', { name: 'Klienci' }).click();
+  const form = page.getByRole('form', { name: 'Nowy rower' }), start = page.getByRole('button', { name: 'Nowy klient' });
+  // Pusty serwis od razu otwiera formularz pierwszego klienta.
+  await expect(form.or(start)).toBeVisible();
+  if (await start.isVisible()) await start.click();
+  await form.getByLabel('Imię i nazwisko').fill(name);
+  await form.getByLabel('Marka').fill('KTM');
+  await form.getByLabel('Model', { exact: true }).fill(model);
+  await form.getByRole('button', { name: 'Dodaj klienta i wydaj hasło' }).click();
+  const card = page.getByRole('dialog', { name: 'Dane do logowania' });
+  await expect(card).toContainText(name);
+  const login = await card.locator('dd').first().innerText(), password = await card.getByTestId('password').innerText();
+  await card.getByRole('button', { name: 'Gotowe' }).click();
+  return { login, password };
+}
+
+test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psują', async ({ page, context }, info) => {
+  test.setTimeout(150_000);
+  const errors: string[] = [], phone = info.project.name.endsWith('telefon'), tag = phone ? 'T' : 'K';
+  page.on('pageerror', (e) => errors.push(e.message));
+  const shot = (n: string) => page.screenshot({ path: `test-results/base44-${phone ? 'telefon' : 'komputer'}-${n}.png` });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Zaloguj się' })).toBeVisible();
+  await expect(page.getByText('Dane do wypróbowania')).toHaveCount(0);
+  await shot('1-start');
+  await page.getByRole('button', { name: 'Wejście właściciela serwisu' }).click();
+  await expect(page.getByRole('heading', { name: 'Klienci i rowery' }).or(stage(page))).toBeVisible();
+  expect(page.url()).not.toContain('access_token');
+  await shot('2-klienci');
+
+  const anna = await addCustomer(page, `Ewa Pierwsza ${tag}`, 'Scarp'), piotr = await addCustomer(page, `Adam Drugi ${tag}`, 'Chicago');
+  expect(anna.login).toMatch(/^KL-\d{6}$/);
+
+  await nav(page).getByRole('button', { name: 'Rower' }).click();
+  const id = await page.locator('#bike option', { hasText: `Ewa Pierwsza ${tag}` }).getAttribute('value');
+  await page.locator('#bike').selectOption(id!);
+  await expect(stage(page)).toHaveAttribute('data-model', 'ready', { timeout: 45_000 });
+  await pick(page, 'chain', 'Łańcuch');
+  await page.getByRole('button', { name: 'Dodaj wpis serwisowy' }).click();
+  await page.locator('.diagnosis label', { hasText: 'Do obserwacji' }).click();
+  await page.getByLabel('Opis czynności').fill('Łańcuch wyczyszczony');
+  await page.locator('#entry-photos').setInputFiles('public/demo/photos/chain-before.webp');
+  await expect(page.locator('.pending li')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Sprawdź wpis' }).click();
+  await page.locator('#approve-entry').check();
+  await page.getByRole('button', { name: 'Zapisz wpis' }).click();
+  await expect(page.locator('.panel-head')).toContainText('Wymaga kontroli');
+
+  // Dane demo: inni ludzie na ekranie i ani jednego zapytania do bazy.
+  const toggle = page.getByRole('switch', { name: 'Dane demo' });
+  await toggle.click();
+  await expect(page.locator('#bike')).toContainText('Anna Nowak');
+  await expect(page.locator('#bike')).not.toContainText('Ewa Pierwsza');
+  const sent: string[] = [];
+  page.on('request', (r) => { if (r.url().includes(API)) sent.push(r.url()); });
+  const demo = await addCustomer(page, 'Zmyślona Osoba', 'Demo');
+  await expect(page.getByRole('button', { name: 'Konto' })).toBeInViewport({ ratio: 1 });
+  await shot('3-demo');
+  expect(sent).toEqual([]);
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await toggle.click();
+  await expect(page.locator('#bike')).toContainText('Ewa Pierwsza');
+  await expect(page.locator('#bike')).not.toContainText(/Anna Nowak|Zmyślona/);
+  await shot('4-prawdziwe');
+
+  await signOut(page);
+  await signIn(page, demo.login, demo.password);
+  await expect(page.getByRole('alert')).toBeVisible();
+  await signIn(page, piotr.login, piotr.password);
+  await expect(page.locator('#bike option')).toHaveCount(1);
+  expect((await context.request.get(`${API}/bicycles/${id}/components`)).status()).toBe(404);
+  await signOut(page);
+
+  await signIn(page, anna.login.toLowerCase().replace('-', ' '), anna.password);
+  await expect(page.locator('#bike')).toContainText('Scarp');
+  await expect(page.locator('#bike option')).toHaveCount(1);
+  await expect(nav(page).getByRole('button', { name: 'Klienci' })).toHaveCount(0);
+  await expect(toggle).toHaveCount(0);
+  await expect(stage(page)).toHaveAttribute('data-model', 'ready', { timeout: 45_000 });
+  await pick(page, 'chain', 'Łańcuch');
+  await expect(page.locator('.panel-head')).toContainText('Wymaga kontroli');
+  await page.getByRole('tab', { name: 'Zdjęcia' }).click();
+  const img = page.locator('.photo-grid img').first();
+  await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(100);
+  await shot('5-klient');
+  expect((await context.request.get(await img.evaluate((i: HTMLImageElement) => i.src), { headers: { cookie: '' } })).status()).toBe(401);
+  expect(errors).toEqual([]);
+});

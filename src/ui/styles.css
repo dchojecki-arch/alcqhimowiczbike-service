@@ -6,7 +6,8 @@
   color-scheme: dark;
 }
 *, *::before, *::after { box-sizing: border-box; }
-body { background: var(--bg); color: var(--text); font: 400 15px/1.45 'Instrument Sans Variable', system-ui, sans-serif; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
+html, body { margin: 0; background: var(--bg); }
+body { color: var(--text); font: 400 15px/1.45 'Instrument Sans Variable', system-ui, sans-serif; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; text-align: inherit; }
 button:disabled { cursor: not-allowed; opacity: .45; }
@@ -245,7 +246,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 20
   .landing-lead { font-size: 16px; } .landing-brands { gap: 16px; } .brand-list { display: flex; flex-wrap: wrap; column-gap: 12px; } .brand-list li { font-size: 19px; }
   .line-grid > :nth-child(-n+3) { grid-column: 1 / -1; } .plan-row { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } .plan-row > :first-child { grid-column: 1 / -1; } .services-row > :nth-child(2) { grid-column: 1; } .services-row { grid-template-columns: minmax(0, 1fr) 44px; } .card { padding: 16px; } .page-list > form > .button { width: 100%; }
 }
-@media (max-width: 719px) { .topbar { gap: 8px 10px; flex-wrap: wrap; } .topbar h1 { margin: 0; } .topbar h1 svg { height: 36px; } .topbar-end { order: 2; } .bike-picker { order: 3; flex: 1 0 55%; } .bike-picker select { width: 100%; } .demo-badge { order: 4; } .topbar .role button { min-height: 36px; } }
+@media (max-width: 719px) { .topbar { gap: 8px 10px; flex-wrap: wrap; } .topbar h1 { margin: 0; } .topbar h1 svg { height: 36px; } .topbar-end { order: 2; } .bike-picker { order: 3; flex: 1 0 55%; } .bike-picker select { width: 100%; } .demo-badge { order: 4; } .topbar > .demo-switch { order: 1; margin-left: auto; } .topbar > .demo-switch + .topbar-end { margin-left: 0; } .topbar:has(> .bike-picker) > .demo-switch { order: 4; padding-right: 0; } .topbar:has(> .bike-picker) > .topbar-end { margin-left: auto; } .topbar .role button { min-height: 36px; } }
 /* Na bardzo wąskim ekranie logo zostaje tylko dla czytnika, bo pasek musi zmieścić przyciski */
 @media (max-width: 359px), (max-width: 699px) and (max-height: 559px) { .topbar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @media (max-width: 560px) { .demo-roles { grid-template-columns: minmax(0, 1fr); } }

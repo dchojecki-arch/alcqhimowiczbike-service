@@ -18,6 +18,8 @@ export interface HandlerDeps {
   /** Rozpoznaje właściciela po koncie platformy. Zwraca null dla niezalogowanych i rzuca FORBIDDEN dla pozostałych. */
   owner?(request: Request): Promise<{ name: string } | null>;
   onError?(error: unknown): void;
+  /** Adres, pod którym działa serwer. */
+  base?: string;
 }
 const MAX_BODY = 18 * 1024 * 1024;
 const HEADERS = { 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'referrer-policy': 'same-origin' };
@@ -28,6 +30,8 @@ const COOKIE = 'bike_session';
 const sessionToken = (r: Request) => new RegExp(`(?:^|;\\s*)${COOKIE}=([0-9a-f]{64})(?:;|$)`).exec(r.headers.get('cookie') ?? '')?.[1] ?? null;
 
 const matchers = Object.values(ROUTES).map((route: Route) => ({ route, pattern: new RegExp(`^${route.path.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`) }));
+
+const pathUnder = (base: string, url: string) => { const { pathname } = new URL(url); return pathname.startsWith(`${base}/`) ? pathname.slice(base.length) : pathname; };
 
 async function readJson(request: Request): Promise<unknown> {
   // Typ JSON wymusza zapytanie wstępne CORS, więc obca strona nie wyśle zapisu z ciasteczkiem użytkownika.
@@ -45,13 +49,13 @@ async function readJson(request: Request): Promise<unknown> {
 }
 
 /** Serwer HTTP oparty na standardowych Request i Response. Działa w Node, w funkcjach Vercel i w Supabase Edge. */
-export function createHandler({ service, auth, secureCookies, photos, sameSite = 'Strict', owner, onError = console.error }: HandlerDeps) {
+export function createHandler({ service, auth, secureCookies, photos, sameSite = 'Strict', owner, onError = console.error, base = '/api' }: HandlerDeps) {
   const sessionCookie = (value: string, maxAge: number) => `${COOKIE}=${value}; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=${maxAge}${secureCookies ? '; Secure' : ''}`;
   const signedIn = (s: { token: string; expiresAt: string }) => { const r = json({ ok: true }); r.headers.set('set-cookie', sessionCookie(s.token, Math.floor((Date.parse(s.expiresAt) - Date.now()) / 1000))); return r; };
   const signedOut = () => { const r = json({ ok: true }); r.headers.set('set-cookie', sessionCookie('', 0)); return r; };
   return async (request: Request): Promise<Response> => {
     try {
-      const path = new URL(request.url).pathname.replace(/^\/api(?=\/)/, '');
+      const path = pathUnder(base, request.url);
       const token = sessionToken(request);
       if (path === '/shop' && request.method === 'GET') return json(await service.getPublicInfo());
       if (path === '/auth/login' && request.method === 'POST') return signedIn(await auth.login(await readJson(request)));

@@ -5,9 +5,10 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import { createAuth } from '../src/backend/auth';
 import { createBikeService } from '../src/backend/bikeService';
-import { buildDemoSnapshot, demoManifestUrl } from '../src/data/demo';
+import { buildDemoSnapshot } from '../src/data/demo';
 import { DEMO_PHOTOS } from '../src/app/demoPhotos';
 import { migrationSql, pgliteClient, postgresClient } from './clients';
+import { modelManifestUrl } from '../src/domain/registry';
 import { DEFAULT_SETTINGS } from '../src/domain/shop';
 import { shopHour } from '../src/domain/workshop';
 import { activeChannels, runDeliveries } from './deliveries';
@@ -38,7 +39,7 @@ async function connect(): Promise<SqlClient> {
 const store = new PostgresStore(await connect());
 const photos = diskPhotos(`${dataDir === ':memory:' ? '.data' : dataDir}/photos`);
 const senders = sendersFromEnv(process.env, DEFAULT_SETTINGS.info.name);
-const service = createBikeService({ store, photos, channels: activeChannels(senders), resolveManifestUrl: demoManifestUrl('/') });
+const service = createBikeService({ store, photos, channels: activeChannels(senders), resolveManifestUrl: modelManifestUrl('/') });
 const handle = createHandler({ service, auth: createAuth({ store }), secureCookies: production, photos });
 // Jeden przebieg naraz: kolejka SMS i e-mail co 30 sekund, przypomnienia o przeglądach co godzinę.
 let remindedAt = 0;
