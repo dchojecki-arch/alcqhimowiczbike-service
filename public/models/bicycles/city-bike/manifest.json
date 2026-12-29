@@ -1,0 +1,262 @@
+{
+  "id": "city-bike",
+  "version": "1",
+  "label": "Miejski (model demonstracyjny)",
+  "bicycleType": "city-bike",
+  "demo": true,
+  "file": "model.glb",
+  "schematic": "schematic.json",
+  "thumbnail": "thumbnail.webp",
+  "transform": {
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": 1
+  },
+  "components": {
+    "top_tube": {
+      "meshes": [
+        "top_tube"
+      ]
+    },
+    "down_tube": {
+      "meshes": [
+        "down_tube"
+      ]
+    },
+    "seat_tube": {
+      "meshes": [
+        "seat_tube"
+      ]
+    },
+    "head_tube": {
+      "meshes": [
+        "head_tube"
+      ]
+    },
+    "chain_stays": {
+      "meshes": [
+        "chain_stays"
+      ]
+    },
+    "seat_stays": {
+      "meshes": [
+        "seat_stays"
+      ]
+    },
+    "headset": {
+      "meshes": [
+        "headset"
+      ]
+    },
+    "bottom_bracket": {
+      "meshes": [
+        "bottom_bracket"
+      ]
+    },
+    "front_fork": {
+      "meshes": [
+        "front_fork"
+      ]
+    },
+    "front_tire": {
+      "meshes": [
+        "Tyre_Front"
+      ]
+    },
+    "front_rim": {
+      "meshes": [
+        "Rim_Front"
+      ]
+    },
+    "front_spokes": {
+      "meshes": [
+        "Spokes_Front"
+      ]
+    },
+    "front_hub": {
+      "meshes": [
+        "Hub_Front"
+      ]
+    },
+    "rear_tire": {
+      "meshes": [
+        "Tyre_Rear"
+      ]
+    },
+    "rear_rim": {
+      "meshes": [
+        "Rim_Rear"
+      ]
+    },
+    "rear_spokes": {
+      "meshes": [
+        "Spokes_Rear"
+      ]
+    },
+    "rear_hub": {
+      "meshes": [
+        "Hub_Rear"
+      ]
+    },
+    "front_brake_caliper": {
+      "meshes": [
+        "VBrake.F"
+      ]
+    },
+    "rear_brake_caliper": {
+      "meshes": [
+        "VBrake.R"
+      ]
+    },
+    "chainring": {
+      "meshes": [
+        "chainring"
+      ]
+    },
+    "crank_arm_right": {
+      "meshes": [
+        "crank_arm_right"
+      ]
+    },
+    "pedals": {
+      "meshes": [
+        "pedals"
+      ]
+    },
+    "crank_arm_left": {
+      "meshes": [
+        "crank_arm_left"
+      ]
+    },
+    "cassette": {
+      "meshes": [
+        "cassette"
+      ]
+    },
+    "chain": {
+      "meshes": [
+        "chain"
+      ]
+    },
+    "rear_derailleur": {
+      "meshes": [
+        "rear_derailleur"
+      ]
+    },
+    "seatpost": {
+      "meshes": [
+        "seatpost"
+      ]
+    },
+    "seatpost_clamp": {
+      "meshes": [
+        "seatpost_clamp"
+      ]
+    },
+    "saddle": {
+      "meshes": [
+        "Comfort-Saddle"
+      ]
+    },
+    "stem": {
+      "meshes": [
+        "stem"
+      ]
+    },
+    "handlebar": {
+      "meshes": [
+        "handlebar"
+      ]
+    },
+    "grips": {
+      "meshes": [
+        "grips"
+      ]
+    },
+    "rear_brake_lever": {
+      "meshes": [
+        "rear_brake_lever"
+      ]
+    },
+    "shifter": {
+      "meshes": [
+        "shifter"
+      ]
+    },
+    "front_brake_lever": {
+      "meshes": [
+        "front_brake_lever"
+      ]
+    },
+    "front_brake_hose": {
+      "meshes": [
+        "front_brake_hose"
+      ]
+    },
+    "rear_brake_hose": {
+      "meshes": [
+        "rear_brake_hose"
+      ]
+    },
+    "shift_cable": {
+      "meshes": [
+        "shift_cable"
+      ]
+    },
+    "bell": {
+      "meshes": [
+        "bell"
+      ]
+    },
+    "lights_front": {
+      "meshes": [
+        "lights_front"
+      ]
+    },
+    "lights_rear": {
+      "meshes": [
+        "lights_rear"
+      ]
+    },
+    "mudguards": {
+      "meshes": [
+        "mudguards"
+      ]
+    },
+    "luggage_rack": {
+      "meshes": [
+        "luggage_rack"
+      ]
+    },
+    "kickstand": {
+      "meshes": [
+        "kickstand"
+      ]
+    },
+    "front_brake_pads": {
+      "hotspot": {
+        "position": [
+          0.4789,
+          0.6547,
+          0.024
+        ],
+        "radius": 0.032,
+        "note": "W tym modelu klocki są częścią geometrii zacisku."
+      }
+    },
+    "rear_brake_pads": {
+      "hotspot": {
+        "position": [
+          -0.2241,
+          0.594,
+          0.024
+        ],
+        "radius": 0.032,
+        "note": "W tym modelu klocki są częścią geometrii zacisku."
+      }
+    }
+  }
+}

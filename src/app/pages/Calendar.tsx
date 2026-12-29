@@ -1,0 +1,236 @@
+import { useMemo, useState } from 'react';
+import { useQuery } from '../../data/query';
+import {
+  addDays, APPOINTMENT_LABELS, CARD_LABELS, closedReason, isUpcoming, takesPlace, weekday, WEEKDAYS,
+  type AppointmentView, type BookingDay, type ServiceCardView,
+} from '../../domain/workshop';
+import { formatDate, formatDay, formatLongDay, formatMonth, localToday, plural } from '../../ui/format';
+import { Icon } from '../../ui/Icon';
+import { EmptyNote, Field, Modal, QueryView } from '../../ui/primitives';
+import { useApp, useSave } from '../context';
+import { BikeSelect, Phone, ReceiveForm, Workshop } from './Cards';
+
+export function CalendarPage() { return useApp().can('workshop:manage') ? <Planner /> : <MyVisits />; }
+
+const TONE = { REQUESTED: 'wait', CONFIRMED: 'good', ARRIVED: 'good', CANCELLED: 'muted' } as const;
+const FAR = 400;
+
+/* ---- Serwisant: plan tygodnia ---- */
+
+type Open = { kind: 'visit'; visit: AppointmentView } | { kind: 'book'; visit: AppointmentView | null; day: string; bicycleId: string } | null;
+
+function Planner() {
+  const { repository, overview, version, intent } = useApp();
+  const today = localToday();
+  const [tab, setTab] = useState<'plan' | 'cards'>(intent === 'cards' ? 'cards' : 'plan');
+  const [monday, setMonday] = useState(() => addDays(today, -weekday(today)));
+  const [open, setOpen] = useState<Open>(() => (intent === 'book' ? { kind: 'book', visit: null, day: '', bicycleId: overview.bicycle.id } : null));
+  const [receive, setReceive] = useState<{ bicycleId: string; visit: AppointmentView | null } | null>(() => (intent === 'receive' ? { bicycleId: overview.bicycle.id, visit: null } : null));
+  const sunday = addDays(monday, 6);
+  const week = useQuery(`week/${monday}`, () => repository.listAppointments(monday, sunday), version);
+  const upcoming = useQuery('upcoming', () => repository.listAppointments(today, addDays(today, FAR)), version);
+  const cards = useQuery('cards', () => repository.listServiceCards(), version);
+  const settings = useQuery('settings', () => repository.getSettings(), version);
+  const requests = upcoming.data?.filter((a) => a.status === 'REQUESTED') ?? [];
+  const inside = cards.data?.filter((c) => c.status !== 'RELEASED') ?? [];
+  const startReceive = (visit: AppointmentView | null) => { setOpen(null); setReceive({ bicycleId: visit?.bicycleId ?? '', visit }); };
+  return (
+    <div className="page"><div className="page-inner wide">
+      <header className="page-head"><div><h2>Kalendarz serwisu</h2></div>
+        {!receive && <div className="row wrap"><button type="button" className="button" onClick={() => startReceive(null)}><Icon name="wrench" />Przyjmij rower</button><button type="button" className="button button-primary" onClick={() => setOpen({ kind: 'book', visit: null, day: '', bicycleId: '' })}><Icon name="plus" />Zapisz klienta</button></div>}
+      </header>
+      {receive ? <ReceiveForm key={receive.visit?.id ?? receive.bicycleId} bicycleId={receive.bicycleId} visit={receive.visit} onClose={(done) => { setReceive(null); if (done) setTab('cards'); }} /> : <>
+      <div className="segmented" role="group" aria-label="Widok kalendarza">
+        <button type="button" aria-pressed={tab === 'plan'} onClick={() => setTab('plan')}>Plan tygodnia</button>
+        <button type="button" aria-pressed={tab === 'cards'} onClick={() => setTab('cards')}>W serwisie{inside.length > 0 && <span className="count">{inside.length}</span>}</button>
+      </div>
+      {tab === 'cards' ? <Workshop cards={cards} /> : <>
+        {requests.length > 0 && <section className="card glass" aria-label="Prośby o termin"><h3>{plural(requests.length, 'prośba', 'prośby', 'próśb')} o termin</h3><ul className="visits">{requests.map((a) => <Request key={a.id} visit={a} onOpen={() => setOpen({ kind: 'visit', visit: a })} />)}</ul></section>}
+        <section className="stack-tight" aria-label="Plan tygodnia">
+          <div className="week-nav"><button type="button" className="icon-button" aria-label="Poprzedni tydzień" onClick={() => setMonday((m) => addDays(m, -7))}><Icon name="back" /></button><h3 aria-live="polite">{formatDate(monday)} – {formatDate(sunday)}</h3><button type="button" className="icon-button" aria-label="Następny tydzień" onClick={() => setMonday((m) => addDays(m, 7))}><Icon name="next" /></button>
+            {monday !== addDays(today, -weekday(today)) && <button type="button" className="button" onClick={() => setMonday(addDays(today, -weekday(today)))}>Dziś</button>}</div>
+          <QueryView query={week} lines={6}>{(rows) => <ol className="week">{WEEKDAYS.map((name, n) => { const day = addDays(monday, n); return (
+            <Day key={name} day={day} today={today} visits={rows.filter((a) => a.day === day && takesPlace(a))} pickups={inside.filter((c) => c.promisedOn === day)} closed={settings.data ? closedReason(settings.data.booking, day) : null} limit={settings.data?.booking.dailyLimit ?? null}
+              onVisit={(visit) => setOpen({ kind: 'visit', visit })} onAdd={() => setOpen({ kind: 'book', visit: null, day, bicycleId: '' })} onPickup={() => setTab('cards')} />
+          ); })}</ol>}</QueryView>
+        </section>
+      </>}
+      </>}
+      {open?.kind === 'visit' && <Visit visit={open.visit} onClose={() => setOpen(null)} onMove={() => setOpen({ kind: 'book', visit: open.visit, day: open.visit.day, bicycleId: open.visit.bicycleId })} onReceive={() => startReceive(open.visit)} />}
+      {open?.kind === 'book' && <Booking {...open} onClose={(day) => { setOpen(null); if (day) setMonday(addDays(day, -weekday(day))); }} />}
+    </div></div>
+  );
+}
+
+function Day({ day, today, visits, pickups, closed, limit, onVisit, onAdd, onPickup }: { day: string; today: string; visits: AppointmentView[]; pickups: ServiceCardView[]; closed: string | null; limit: number | null; onVisit: (a: AppointmentView) => void; onAdd: () => void; onPickup: () => void }) {
+  const empty = !visits.length && !pickups.length;
+  return (
+    <li className="day" data-today={day === today || undefined} data-closed={closed ? true : undefined} data-empty={empty || undefined} aria-label={formatLongDay(day)}>
+      <header><h4>{formatDay(day)}{day === today && <small> Dziś</small>}</h4>{closed ? <small>{closed}</small> : limit !== null && <small className={visits.length >= limit ? 'overdue' : undefined}>{visits.length} z {limit}</small>}</header>
+      {visits.map((a) => <button key={a.id} type="button" className="visit" data-status={a.status} onClick={() => onVisit(a)}><strong>{a.hour}</strong><span className="item-name">{a.bikeLabel}</span><span>{a.customerName}</span><span className="muted">{a.service}</span>{a.status !== 'CONFIRMED' && <small>{APPOINTMENT_LABELS[a.status]}</small>}</button>)}
+      {pickups.map((c) => <button key={c.id} type="button" className="visit pickup" onClick={onPickup}><strong>Odbiór</strong><span className="item-name">{c.bikeLabel}</span><small>{CARD_LABELS[c.status]}</small></button>)}
+      {day >= today && <button type="button" className="day-add" aria-label={`Zapisz klienta, ${formatLongDay(day)}`} onClick={onAdd}><Icon name="plus" size={16} /></button>}
+    </li>
+  );
+}
+
+/** Potwierdzenie to zapis tego samego terminu przez serwisanta. */
+const confirmInput = (a: AppointmentView) => ({ id: a.id, bicycleId: a.bicycleId, service: a.service, note: a.note, day: a.day, hour: a.hour });
+
+function Request({ visit: a, onOpen }: { visit: AppointmentView; onOpen: () => void }) {
+  const { repository } = useApp();
+  const { busy, errors, save } = useSave();
+  return (
+    <li><div><p className="item-name">{formatDay(a.day)}, {a.hour}</p><p>{a.bikeLabel}, {a.customerName}</p><p className="muted">{a.service}{a.note ? `. ${a.note}` : ''}</p>{errors.form && <p className="field-error" role="alert">{errors.form}</p>}</div>
+      <div className="row wrap"><button type="button" className="button button-primary" disabled={busy} onClick={() => void save(() => repository.saveAppointment(confirmInput(a)), 'Termin potwierdzony. Klient dostał powiadomienie.')}><Icon name="check" />Potwierdź</button><button type="button" className="button" onClick={onOpen}>Szczegóły</button></div></li>
+  );
+}
+
+function Visit({ visit: a, onClose, onMove, onReceive }: { visit: AppointmentView; onClose: () => void; onMove: () => void; onReceive: () => void }) {
+  const { repository, open } = useApp();
+  const { busy, errors, save } = useSave();
+  const [cancel, setCancel] = useState(false);
+  const live = a.status === 'REQUESTED' || a.status === 'CONFIRMED', past = a.day < localToday();
+  return (
+    <Modal label="Wizyta" className="dialog" onClose={onClose}><div className="dialog-body stack">
+      <div className="card-head"><div><h2>{a.bikeLabel}</h2><p className="muted">{formatLongDay(a.day)}, {a.hour}</p></div><span className="tag" data-tone={TONE[a.status]}>{APPOINTMENT_LABELS[a.status]}</span></div>
+      <dl className="facts"><div><dt>Klient</dt><dd>{a.customerName}</dd></div><div><dt>Telefon</dt><dd><Phone value={a.customerPhone} /></dd></div><div><dt>Usługa</dt><dd>{a.service}</dd></div>{a.note && <div><dt>Uwagi</dt><dd className="prewrap">{a.note}</dd></div>}</dl>
+      {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
+      {cancel ? <CancelForm visit={a} onBack={() => setCancel(false)} onDone={onClose} /> : <div className="row wrap">
+        {a.status === 'REQUESTED' && !past && <button type="button" className="button button-primary" disabled={busy} onClick={() => void save(() => repository.saveAppointment(confirmInput(a)), 'Termin potwierdzony. Klient dostał powiadomienie.').then((r) => { if (r) onClose(); })}><Icon name="check" />Potwierdź</button>}
+        {live && <button type="button" className={`button${a.status === 'CONFIRMED' ? ' button-primary' : ''}`} onClick={onReceive}><Icon name="wrench" />Przyjmij rower</button>}
+        {live && <button type="button" className="button" onClick={onMove}><Icon name="edit" />Zmień termin</button>}
+        {live && <button type="button" className="button" onClick={() => setCancel(true)}>Odwołaj</button>}
+        <button type="button" className="button" onClick={() => open('clients', { bicycleId: a.bicycleId })}><Icon name="user" />Klient</button>
+        <button type="button" className="button" onClick={onClose}>Zamknij</button>
+      </div>}
+    </div></Modal>
+  );
+}
+
+function CancelForm({ visit: a, onBack, onDone }: { visit: AppointmentView; onBack: () => void; onDone: () => void }) {
+  const { repository } = useApp();
+  const { busy, errors, save } = useSave();
+  const [reason, setReason] = useState('');
+  return (
+    <form className="form" noValidate aria-label="Odwołanie wizyty" onSubmit={(e) => { e.preventDefault(); void save(() => repository.cancelAppointment({ id: a.id, reason }), 'Wizyta odwołana.').then((r) => { if (r) onDone(); }); }}>
+      <Field label="Powód (niewymagany)" error={errors.reason} hint="Druga strona zobaczy go w powiadomieniu.">{(p) => <input {...p} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>
+      {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
+      <div className="row wrap"><button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Odwoływanie' : 'Odwołaj wizytę'}</button><button type="button" className="button" onClick={onBack}>Wróć</button></div>
+    </form>
+  );
+}
+
+function Booking({ visit, day: firstDay, bicycleId: firstBike, onClose }: { visit: AppointmentView | null; day: string; bicycleId: string; onClose: (day?: string) => void }) {
+  const { repository, version } = useApp();
+  const { busy, errors, save } = useSave();
+  const settings = useQuery('settings', () => repository.getSettings());
+  const [bicycleId, setBike] = useState(firstBike);
+  const [service, setService] = useState(visit?.service ?? '');
+  const [note, setNote] = useState(visit?.note ?? '');
+  const [day, setDay] = useState(firstDay);
+  const [hour, setHour] = useState(visit?.hour ?? '');
+  const taken = useQuery(day && `day/${day}`, () => repository.listAppointments(day, day), version);
+  const booking = settings.data?.booking;
+  const count = taken.data?.filter((a) => takesPlace(a) && a.id !== visit?.id).length;
+  const closed = day && booking ? closedReason(booking, day) : null;
+  const hint = !day || !booking || count === undefined ? undefined : closed ? `${closed}. Możesz mimo to zapisać klienta.` : `Zapisane rowery: ${count} z ${booking.dailyLimit}.${count >= booking.dailyLimit ? ' Limit dnia jest już pełny.' : ''}`;
+  const title = visit ? 'Zmiana terminu' : 'Zapis na serwis';
+  return (
+    <Modal label={title} className="dialog" onClose={() => onClose()}>
+      <form className="form dialog-body" noValidate onSubmit={(e) => { e.preventDefault(); void save(() => repository.saveAppointment({ id: visit?.id ?? null, bicycleId, service, note, day, hour }), visit ? 'Termin zapisany. Klient dostał powiadomienie.' : 'Klient zapisany i powiadomiony.').then((r) => { if (r) onClose(r.day); }); }}>
+        <h2>{title}</h2>
+        {visit ? <p>{visit.bikeLabel}, {visit.customerName}</p> : <BikeSelect value={bicycleId} onChange={setBike} error={errors.bicycleId && 'Wybierz rower'} />}
+        <ServiceField value={service} onChange={setService} error={errors.service} services={settings.data?.info.services.map((s) => s.name) ?? []} />
+        <div className="grid-2">
+          <Field label="Dzień" error={errors.day && (day ? errors.day : 'Wybierz dzień')} hint={hint}>{(p) => <input {...p} type="date" min={localToday()} value={day} onChange={(e) => setDay(e.target.value)} />}</Field>
+          <Field label="Godzina" error={errors.hour}>{(p) => <input {...p} type="time" step={300} value={hour} onChange={(e) => setHour(e.target.value)} />}</Field>
+        </div>
+        <Field label="Uwagi (niewymagane)" error={errors.note}>{(p) => <textarea {...p} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+        {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
+        <div className="row wrap"><button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Zapisywanie' : visit ? 'Zapisz termin' : 'Zapisz klienta'}</button><button type="button" className="button" onClick={() => onClose()}>Anuluj</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function ServiceField({ value, onChange, services, error }: { value: string; onChange: (s: string) => void; services: string[]; error?: string }) {
+  const list = value && !services.includes(value) ? [value, ...services] : services;
+  return <Field label="Usługa" error={error}>{(p) => <select {...p} value={value} onChange={(e) => onChange(e.target.value)}><option value="">Wybierz usługę</option>{list.map((s) => <option key={s} value={s}>{s}</option>)}</select>}</Field>;
+}
+
+/* ---- Klient: moje wizyty i zapis ---- */
+
+function MyVisits() {
+  const { repository, overview, version } = useApp();
+  const today = localToday(), b = overview.bicycle;
+  const visits = useQuery('my-visits', () => repository.listAppointments(addDays(today, -FAR), addDays(today, FAR)), version);
+  const repairs = useQuery('repairs', () => repository.listRepairs(), version);
+  const bikes = useQuery('my-bikes', () => repository.listBicycles(), version);
+  const label = (id: string) => { const x = bikes.data?.find((o) => o.bicycle.id === id)?.bicycle; return x ? `${x.brand} ${x.model}` : ''; };
+  const inside = repairs.data?.filter((r) => r.status !== 'RELEASED') ?? [];
+  const busyBike = visits.data?.find((a) => a.bicycleId === b.id && isUpcoming(a, today)), inShop = inside.some((r) => r.bicycleId === b.id);
+  return (
+    <div className="page"><div className="page-inner">
+      <header className="page-head"><div><h2>Kalendarz serwisu</h2></div></header>
+      {inside.length > 0 && <section className="card glass" aria-label="Rowery w serwisie"><h3>Teraz w serwisie</h3><ul className="visits">{inside.map((r) => <li key={r.id}><div><p className="item-name">{label(r.bicycleId)}</p><p className="muted">Przyjęty {formatDate(r.receivedOn)}, karta {r.number}</p>{r.promisedOn && r.status !== 'READY' && <p>Planowany odbiór: {formatDate(r.promisedOn)}</p>}</div><span className="tag" data-tone={r.status === 'READY' ? 'good' : 'wait'}>{CARD_LABELS[r.status]}</span></li>)}</ul></section>}
+      <QueryView query={visits}>{(rows) => { const next = rows.filter((a) => isUpcoming(a, today)); return next.length > 0 && <section className="card glass" aria-label="Umówione wizyty"><h3>Umówione wizyty</h3><ul className="visits">{next.map((a) => <MyVisit key={a.id} visit={a} />)}</ul></section>; }}</QueryView>
+      {visits.data && repairs.data && (inShop ? <EmptyNote title={`${b.brand} ${b.model} jest teraz w serwisie`}>Damy znać, gdy będzie gotowy do odbioru. Aby zapisać inny rower, wybierz go na górze ekranu.</EmptyNote>
+        : busyBike ? <EmptyNote title={`${b.brand} ${b.model} ma już umówioną wizytę`}>Aby wybrać inny termin, odwołaj ją i zapisz się ponownie. Inny rower wybierzesz na górze ekranu.</EmptyNote> : <BookForm key={b.id} />)}
+      {visits.data && <Past rows={visits.data.filter((a) => !isUpcoming(a, today)).reverse()} />}
+    </div></div>
+  );
+}
+
+function MyVisit({ visit: a }: { visit: AppointmentView }) {
+  const [cancel, setCancel] = useState(false);
+  return (
+    <li className={cancel ? 'visit-open' : undefined}><div><p className="item-name">{formatLongDay(a.day)}, {a.hour}</p><p>{a.bikeLabel}, {a.service}</p>{a.note && <p className="muted">{a.note}</p>}</div>
+      {cancel ? <CancelForm visit={a} onBack={() => setCancel(false)} onDone={() => setCancel(false)} /> : <div className="row wrap"><span className="tag" data-tone={TONE[a.status]}>{APPOINTMENT_LABELS[a.status]}</span><button type="button" className="button" onClick={() => setCancel(true)}>Odwołaj</button></div>}</li>
+  );
+}
+const Past = ({ rows }: { rows: AppointmentView[] }) => rows.length > 0 && <details className="legend-box"><summary>Wcześniejsze wizyty</summary><ul className="visits">{rows.map((a) => <li key={a.id}><div><p>{formatDate(a.day)}, {a.bikeLabel}, {a.service}</p>{a.reason && <p className="muted">{a.reason}</p>}</div><span className="tag" data-tone={TONE[a.status]}>{a.status === 'REQUESTED' ? 'Bez potwierdzenia' : APPOINTMENT_LABELS[a.status]}</span></li>)}</ul></details>;
+
+function BookForm() {
+  const { repository, overview, version } = useApp();
+  const { busy, errors, save } = useSave();
+  const days = useQuery('booking-days', () => repository.listBookingDays(), version);
+  const settings = useQuery('settings', () => repository.getSettings());
+  const [service, setService] = useState('');
+  const [note, setNote] = useState('');
+  const [day, setDay] = useState('');
+  const [hour, setHour] = useState('');
+  const b = overview.bicycle, hours = days.data?.find((d) => d.day === day)?.hours ?? [];
+  const phone = settings.data?.info.phone;
+  return (
+    <section className="card glass"><h3>Umów serwis: {b.brand} {b.model}</h3>
+      <QueryView query={days} lines={5}>{(list) => !list.length ? <EmptyNote title="Zapisy przez aplikację są teraz niedostępne">{phone ? `Zadzwoń do serwisu: ${phone}.` : 'Zadzwoń do serwisu.'}</EmptyNote> : (
+        <form className="form" noValidate aria-label="Zapis na serwis" onSubmit={(e) => { e.preventDefault(); void save(() => repository.saveAppointment({ id: null, bicycleId: b.id, service, note, day, hour }), 'Prośba wysłana. Serwis potwierdzi termin.'); }}>
+          <ServiceField value={service} onChange={setService} error={errors.service} services={settings.data?.info.services.map((s) => s.name) ?? []} />
+          <div><p className="field-label" id="book-day">Dzień oddania roweru</p><Month days={list} value={day} onChange={(d) => { setDay(d); setHour(''); }} />{errors.day && <p className="field-error">{day ? errors.day : 'Wybierz dzień'}</p>}</div>
+          {day && <div role="group" aria-labelledby="book-hour"><p className="field-label" id="book-hour">Godzina, {formatLongDay(day)}</p><div className="row wrap">{hours.map((h) => <button key={h} type="button" className="chip chip-tall" aria-pressed={h === hour} onClick={() => setHour(h)}>{h}</button>)}</div>{errors.hour && <p className="field-error">{hour ? errors.hour : 'Wybierz godzinę'}</p>}</div>}
+          <Field label="Co się dzieje z rowerem (niewymagane)" error={errors.note}>{(p) => <textarea {...p} rows={3} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+          {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
+          <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Wysyłanie' : 'Poproś o termin'}</button>
+          <p className="hint">Termin jest pewny, gdy serwis go potwierdzi. Dostaniesz powiadomienie.</p>
+        </form>
+      )}</QueryView>
+    </section>
+  );
+}
+
+/** Siatka miesiąca: wybrać można tylko dni z wolnym miejscem. */
+function Month({ days, value, onChange }: { days: BookingDay[]; value: string; onChange: (day: string) => void }) {
+  const free = useMemo(() => new Map(days.map((d) => [d.day, d.free])), [days]);
+  const months = useMemo(() => [...new Set(days.map((d) => d.day.slice(0, 7)))], [days]);
+  const [picked, setPicked] = useState(0);
+  const index = Math.min(picked, months.length - 1), month = months[index]!, first = `${month}-01`;
+  const length = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+  return (
+    <div className="month" role="group" aria-labelledby="book-day">
+      <div className="week-nav"><button type="button" className="icon-button" aria-label="Poprzedni miesiąc" disabled={index === 0} onClick={() => setPicked(index - 1)}><Icon name="back" /></button><h4 aria-live="polite">{formatMonth(first)}</h4><button type="button" className="icon-button" aria-label="Następny miesiąc" disabled={index === months.length - 1} onClick={() => setPicked(index + 1)}><Icon name="next" /></button></div>
+      <div className="month-grid">{WEEKDAYS.map((n) => <span key={n} className="muted" aria-hidden="true">{n.slice(0, 2)}</span>)}
+        {Array.from({ length }, (_, i) => { const d = addDays(first, i), left = free.get(d); return <button key={d} type="button" style={i === 0 ? { gridColumnStart: weekday(d) + 1 } : undefined} disabled={left === undefined} aria-pressed={d === value} aria-label={`${formatLongDay(d)}${left === undefined ? ', niedostępny' : `, ${plural(left, 'wolne miejsce', 'wolne miejsca', 'wolnych miejsc')}`}`} onClick={() => onChange(d)}>{i + 1}</button>; })}</div>
+    </div>
+  );
+}
