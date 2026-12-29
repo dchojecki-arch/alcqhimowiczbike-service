@@ -20,7 +20,7 @@ Wymagany Node 22 lub nowszy.
 
 ```bash
 npm install
-npm run dev            # wersja demonstracyjna, dane w pamięci przeglądarki
+npm run dev            # wersja bez serwera, dane w przeglądarce
 ```
 
 Z serwerem i bazą Postgres działającą w procesie (dane w `.data/`):
@@ -29,6 +29,16 @@ Z serwerem i bazą Postgres działającą w procesie (dane w `.data/`):
 npm run dev:api        # http://localhost:8787
 npm run dev:http       # http://localhost:5173
 ```
+
+Przełącznik „Dane demonstracyjne” oddziela dane przykładowe od własnych. Każde mają osobny magazyn:
+
+| Dane | Gdzie są | Po odświeżeniu |
+| --- | --- | --- |
+| Demonstracyjne | pamięć karty | wracają do stanu początkowego |
+| Własne, zwykły link | IndexedDB tej przeglądarki, bez kopii na serwerze | zostają |
+| Własne, strona ze znacznikiem `<meta name="app-storage" content="claude">` | prywatna baza artefaktu w Claude (`db`, zdjęcia w `assets`) | zostają, także na innym urządzeniu |
+
+Własne dane to dziennik zmian (`src/data/journal.ts`): jedna operacja to jeden wpis zapisany w całości. To rozwiązanie do prób. Do pracy z klientami służy serwer z Postgresem.
 
 Dane demonstracyjne: klient `BK-DEMO-0001` / `demo-klient-2026`, serwisant `serwis` / `demo-serwis-2026`.
 

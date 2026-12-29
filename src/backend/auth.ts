@@ -37,7 +37,16 @@ export function createAuth({ store, now = () => new Date(), iterations }: { stor
     return () => store.update('loginAttempts', id, { failures: 0 });
   }
 
+  async function startSession(user: User): Promise<{ token: string; user: User; expiresAt: string }> {
+    const token = newToken();
+    const expiresAt = new Date(now().getTime() + SESSION_MS[user.role]).toISOString();
+    await store.insert('sessions', { id: await sha256(token), userId: user.id, expiresAt });
+    return { token, user, expiresAt };
+  }
+
   return {
+    /** Bez sprawdzania hasła. Tylko dla wersji bez serwera; HTTP jej nie wystawia. */
+    startSession,
     async login(raw: unknown): Promise<{ token: string; user: User; expiresAt: string }> {
       const input = parse(loginInput, raw);
       const clear = await countAttempt(normalizeBikeNumber(input.login) ?? input.login.toLowerCase());
@@ -46,10 +55,7 @@ export function createAuth({ store, now = () => new Date(), iterations }: { stor
       const ok = await verifyPassword(input.password, credential?.passwordHash ?? UNKNOWN_ACCOUNT_HASH);
       if (!user || !credential || !ok) throw new ServiceError('UNAUTHENTICATED', 'Numer lub hasło się nie zgadza.');
       await clear();
-      const token = newToken();
-      const expiresAt = new Date(now().getTime() + SESSION_MS[user.role]).toISOString();
-      await store.insert('sessions', { id: await sha256(token), userId: user.id, expiresAt });
-      return { token, user, expiresAt };
+      return startSession(user);
     },
 
     async authenticate(token: string | null | undefined): Promise<User | null> {

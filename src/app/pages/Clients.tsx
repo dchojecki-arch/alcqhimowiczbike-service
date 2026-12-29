@@ -7,7 +7,7 @@ import { CARD_LABELS } from '../../domain/workshop';
 import { formatDate, formatKm, plural } from '../../ui/format';
 import { Icon } from '../../ui/Icon';
 import { EmptyNote, Field, Modal, QueryView } from '../../ui/primitives';
-import { useApp, useSave } from '../context';
+import { useApp, useSave, useShell } from '../context';
 import { Phone } from './Cards';
 
 const orNull = (s: string) => s.trim() || null;
@@ -16,14 +16,14 @@ const wholeNumber = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s) : -1);
 const searchable = (s: string) => s.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[\p{M}\s-]/gu, '');
 
 export function ClientsPage() {
-  const { repository, overview, version, open } = useApp();
+  const { repository, overview, version, open } = useShell();
   const customers = useQuery('customers', () => repository.listCustomers(), version);
   const [access, setAccess] = useState<Access | null>(null);
   /** Pusty tekst oznacza nowego klienta. */
   const [adding, setAdding] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const details = useRef<HTMLDivElement>(null);
-  const customerId = overview.bicycle.customerId, q = searchable(query);
+  const customerId = overview?.bicycle.customerId, q = searchable(query);
   function choose(bicycleId: string) {
     setAdding(null);
     open('clients', { bicycleId });
@@ -37,9 +37,9 @@ export function ClientsPage() {
       <div className="clients">
         <section className="card glass"><h3>Wszyscy klienci</h3>
           <Field label="Szukaj" hint="Nazwisko, telefon, e-mail, rower lub jego numer.">{(p) => <input {...p} type="search" value={query} onChange={(e) => setQuery(e.target.value)} />}</Field>
-          <QueryView query={customers}>{(rows) => { const list = rows.filter((c) => !q || searchable([c.name, c.phone, c.email, ...c.bikes.map((b) => `${b.number} ${b.label}`)].join(' ')).includes(q)); return list.length ? <ul className="customers">{list.map((c) => <li key={c.id}><button type="button" aria-current={c.id === customerId || undefined} disabled={!c.bikes.length} onClick={() => choose(c.id === customerId ? overview.bicycle.id : c.bikes[0]!.id)}><span className="item-name">{c.name}</span><small>{plural(c.bikes.length, 'rower', 'rowery', 'rowerów')}</small></button></li>)}</ul> : <EmptyNote title="Nie znaleziono klienta" />; }}</QueryView>
+          <QueryView query={customers}>{(rows) => { const list = rows.filter((c) => !q || searchable([c.name, c.phone, c.email, ...c.bikes.map((b) => `${b.number} ${b.label}`)].join(' ')).includes(q)); return list.length ? <ul className="customers">{list.map((c) => <li key={c.id}><button type="button" aria-current={c.id === customerId || undefined} disabled={!c.bikes.length} onClick={() => choose(overview && c.id === customerId ? overview.bicycle.id : c.bikes[0]!.id)}><span className="item-name">{c.name}</span><small>{plural(c.bikes.length, 'rower', 'rowery', 'rowerów')}</small></button></li>)}</ul> : <EmptyNote title={rows.length ? 'Nie znaleziono klienta' : 'Nie ma jeszcze klientów'}>{rows.length ? null : 'Dodaj pierwszego klienta razem z jego rowerem.'}</EmptyNote>; }}</QueryView>
         </section>
-        <div ref={details} tabIndex={-1} className="page-list client-details" role="region" aria-label="Wybrany klient"><Client key={customerId} customerId={customerId} onAccess={setAccess} onAddBike={() => { setAdding(customerId); document.querySelector('.page')?.scrollTo({ top: 0 }); }} /></div>
+        {customerId && <div ref={details} tabIndex={-1} className="page-list client-details" role="region" aria-label="Wybrany klient"><Client key={customerId} customerId={customerId} onAccess={setAccess} onAddBike={() => { setAdding(customerId); document.querySelector('.page')?.scrollTo({ top: 0 }); }} /></div>}
       </div>
       {access && <AccessCard access={access} onClose={() => setAccess(null)} />}
     </div></div>
@@ -155,7 +155,7 @@ function Message({ customer: c }: { customer: CustomerDetails }) {
 }
 
 function AccessCard({ access: a, onClose }: { access: Access; onClose: () => void }) {
-  const { notify } = useApp();
+  const { notify } = useShell();
   const copy = async () => { try { await navigator.clipboard.writeText(`Numer roweru: ${a.number}${a.password ? `\nHasło: ${a.password}` : ''}`); notify('Skopiowano dane do logowania.'); } catch { notify('Nie udało się skopiować. Przepisz dane ręcznie.', 'error'); } };
   return (
     <Modal label="Dane do logowania" className="dialog" onClose={onClose}>
@@ -169,7 +169,7 @@ function AccessCard({ access: a, onClose }: { access: Access; onClose: () => voi
 }
 
 function BikeForm({ customerId: first, onClose, onAccess }: { customerId: string; onClose: () => void; onAccess: (a: Access) => void }) {
-  const { repository, version, open } = useApp();
+  const { repository, version, open } = useShell();
   const customers = useQuery('customers', () => repository.listCustomers(), version);
   const { busy, errors, save } = useSave();
   const [customerId, setCustomerId] = useState(first);

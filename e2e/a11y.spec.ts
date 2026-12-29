@@ -13,6 +13,9 @@ test('ekrany klienta i serwisanta spełniają automatyczne kryteria WCAG 2.1 AA'
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Usługi serwisu' })).toBeVisible();
   await check('logowanie');
+  await page.getByRole('switch', { name: 'Dane demonstracyjne' }).click();
+  await page.getByRole('button', { name: /^Wejdź do serwisu/ }).click(); await expect(page.getByText('Nie ma jeszcze klientów')).toBeVisible(); await check('pusta baza');
+  await page.getByRole('button', { name: 'Konto' }).click(); await check('konto'); await page.getByRole('button', { name: 'Zamknij konto' }).click();
   await open(page, `${technician}#kosztorysy`, false);
   const go = (name: string) => page.getByRole('navigation', { name: 'Widoki' }).getByRole('button', { name }).click();
   await page.getByRole('button', { name: 'Nowy kosztorys' }).click();

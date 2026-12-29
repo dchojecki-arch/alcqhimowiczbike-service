@@ -263,7 +263,7 @@ export function createShopService({ store, now, newId, guards, passwordIteration
     async markNotificationsRead(user: User): Promise<Notification[]> {
       requirePermission(user, 'bike:read');
       const readAt = now().toISOString();
-      for (const n of await store.find('notifications', { customerId: user.role === 'client' ? user.customerId : null, readAt: null })) await store.update('notifications', n.id, { readAt });
+      await store.transaction(async (tx) => { for (const n of await tx.find('notifications', { customerId: user.role === 'client' ? user.customerId : null, readAt: null })) await tx.update('notifications', n.id, { readAt }); });
       return this.listNotifications(user);
     },
     async sendMessage(user: User, raw: unknown): Promise<{ ok: true }> {

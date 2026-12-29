@@ -10,7 +10,9 @@ export type View = keyof typeof VIEWS;
 /** Co widok ma od razu otworzyć po przejściu z innego ekranu. */
 export type Intent = 'book' | 'receive' | 'cards';
 export interface AppData {
-  repository: BikeRepository; session: Session; overview: BicycleOverview; demo: boolean;
+  repository: BikeRepository; session: Session; demo: boolean;
+  /** Wybrany rower. Pusta baza jeszcze go nie ma, a serwisant musi móc dodać pierwszy. */
+  overview: BicycleOverview | null;
   can(p: Permission): boolean;
   /** Rośnie po każdym zapisie i odświeża zapytania. */
   version: number; refresh(): void;
@@ -19,15 +21,22 @@ export interface AppData {
   open(view: View, options?: { bicycleId?: string; componentId?: string; intent?: Intent }): void;
 }
 export const AppContext = createContext<AppData | null>(null);
-export function useApp(): AppData {
+/** Dla ekranów, które działają także bez żadnego roweru. */
+export function useShell(): AppData {
   const c = useContext(AppContext);
   if (!c) throw new Error('Brak AppContext');
   return c;
 }
+/** Dla ekranów wybranego roweru. */
+export function useApp(): AppData & { overview: BicycleOverview } {
+  const c = useShell();
+  if (!c.overview) throw new Error('Ten ekran wymaga roweru');
+  return c as AppData & { overview: BicycleOverview };
+}
 
 /** Zapis z formularza: blokada podwójnego kliknięcia, błędy pól i komunikat po sukcesie. */
 export function useSave() {
-  const { refresh, notify } = useApp();
+  const { refresh, notify } = useShell();
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   async function save<T>(work: () => Promise<T>, message: string): Promise<T | undefined> {

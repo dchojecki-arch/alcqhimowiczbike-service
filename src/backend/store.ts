@@ -32,13 +32,13 @@ export interface Store {
 export type Snapshot = { [T in TableName]: Tables[T][] };
 export const emptySnapshot = (): Snapshot => ({ users: [], customers: [], bicycles: [], components: [], orders: [], history: [], photos: [], recommendations: [], issues: [], audit: [], estimates: [], warranties: [], inspections: [], loyaltyEvents: [], notifications: [], deliveries: [], settings: [], appointments: [], serviceCards: [], credentials: [], sessions: [], loginAttempts: [] });
 
-type AnyRow = { id: string } & Record<string, unknown>;
+export type AnyRow = { id: string } & Record<string, unknown>;
 
 export class MemoryStore implements Store {
-  private tables: Record<TableName, Map<string, AnyRow>>;
+  protected tables: Record<TableName, Map<string, AnyRow>>;
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(snapshot: Snapshot = emptySnapshot(), private onCommit?: (s: Snapshot) => Promise<void> | void) {
+  constructor(snapshot: Snapshot = emptySnapshot()) {
     this.tables = Object.fromEntries(
       Object.entries(snapshot).map(([t, rows]) => [t, new Map((rows as AnyRow[]).map((r) => [r.id, structuredClone(r)]))]),
     ) as unknown as Record<TableName, Map<string, AnyRow>>;
@@ -74,17 +74,14 @@ export class MemoryStore implements Store {
 
   /** Transakcje wykonują się kolejno. Błąd przywraca stan sprzed transakcji. */
   transaction<R>(work: (tx: Store) => Promise<R>): Promise<R> {
-    const run = this.queue.then(async () => {
-      const before = Object.fromEntries(Object.entries(this.tables).map(([t, m]) => [t, new Map(m)])) as typeof this.tables;
-      try {
-        const result = await work(this);
-        await this.onCommit?.(this.snapshot());
-        return result;
-      } catch (e) {
-        this.tables = before;
-        throw e;
-      }
+    return this.enqueue(async () => {
+      const before = this.copy();
+      try { return await work(this); } catch (e) { this.tables = before; throw e; }
     });
+  }
+  protected copy() { return Object.fromEntries(Object.entries(this.tables).map(([t, m]) => [t, new Map(m)])) as typeof this.tables; }
+  protected enqueue<R>(job: () => Promise<R>): Promise<R> {
+    const run = this.queue.then(job);
     this.queue = run.catch(() => undefined);
     return run;
   }

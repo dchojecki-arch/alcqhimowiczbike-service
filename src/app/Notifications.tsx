@@ -3,10 +3,10 @@ import type { Notification } from '../domain/shop';
 import { formatDate } from '../ui/format';
 import { Icon } from '../ui/Icon';
 import { EmptyNote, Modal } from '../ui/primitives';
-import { useApp } from './context';
+import { useShell } from './context';
 
 export function Bell({ list }: { list: Notification[] }) {
-  const { repository, open, refresh } = useApp();
+  const { repository, open, refresh } = useShell();
   /** Lista z chwili otwarcia, żeby oznaczenie „nowe” nie znikło podczas czytania. */
   const [shown, setShown] = useState<Notification[] | null>(null);
   const unread = list.filter((n) => !n.readAt).length;

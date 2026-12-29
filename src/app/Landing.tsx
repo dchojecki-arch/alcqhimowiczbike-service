@@ -3,7 +3,8 @@ import { toServiceError, useQuery } from '../data/query';
 import type { ShopInfo } from '../domain/shop';
 import { Logo } from '../ui/Logo';
 import { ErrorNote, Field, Skeleton } from '../ui/primitives';
-import type { AppBackend } from './backend';
+import type { AppBackend, LocalData } from './backend';
+import { dataNote, DataSwitch } from './DataSwitch';
 
 /** Wyraźnie oznaczone puste miejsce. Danych firmy nie wolno zmyślać. */
 const Missing = ({ children }: { children: string }) => <span className="missing">{children}</span>;
@@ -28,7 +29,7 @@ export function Landing({ backend, onEnter }: { backend: AppBackend; onEnter: ()
           {d?.about && <p className="landing-lead">{d.about}</p>}
         </div>
       </header>
-      {backend.demo && <DemoEntry backend={backend} demo={backend.demo} onEnter={onEnter} />}
+      {backend.data && <LocalEntry data={backend.data} onEnter={onEnter} />}
       {d && <div className="landing-brands">
         <section aria-labelledby="l-brands"><h2 id="l-brands">Autoryzowany dealer</h2><Names items={d.brands} empty="Lista marek do uzupełnienia" /></section>
         <section aria-labelledby="l-ebike"><h2 id="l-ebike">Centrum serwisowe e-bike</h2><Names items={d.ebikeSystems} empty="Lista systemów do uzupełnienia" /></section>
@@ -77,7 +78,8 @@ function Login({ backend, onEnter }: { backend: AppBackend; onEnter: () => void 
         <button type="submit" className="button button-primary button-wide" disabled={busy}>{busy ? 'Logowanie' : 'Zaloguj się'}</button>
         <p className="hint">Masz kilka rowerów? Wystarczy numer jednego z nich. Nie pamiętasz hasła? Serwis wygeneruje nowe. Serwisant wpisuje swój login zamiast numeru.</p>
       </form>
-      {backend.demo && <p className="hint">Dane do wypróbowania logowania: klient {backend.demo.client.login}, hasło {backend.demo.client.password}. Serwis {backend.demo.technician.login}, hasło {backend.demo.technician.password}.</p>}
+      {backend.data?.logins && <p className="hint">Dane do wypróbowania logowania: klient {backend.data.logins.client.login}, hasło {backend.data.logins.client.password}. Serwis {backend.data.logins.technician.login}, hasło {backend.data.logins.technician.password}.</p>}
+      {backend.data?.own && <p className="hint">Zalogujesz się tu jako klient numerem roweru i hasłem, które aplikacja pokaże po dodaniu roweru.</p>}
     </section>
   );
 }
@@ -87,14 +89,17 @@ const DEMO_ROLES = [
   ['technician', 'Wejdź jako właściciel serwisu', 'Klienci, diagnoza, kosztorysy, gwarancje, powiadomienia i ustawienia firmy.'],
 ] as const;
 
-/** Tylko wersja demonstracyjna: oba panele bez przepisywania haseł. */
-function DemoEntry({ backend, demo, onEnter }: { backend: AppBackend; demo: NonNullable<AppBackend['demo']>; onEnter: () => void }) {
+/** Tylko wersja bez serwera: wybór danych i wejście bez przepisywania haseł. */
+function LocalEntry({ data, onEnter }: { data: LocalData; onEnter: () => void }) {
   const [busy, setBusy] = useState(false);
-  async function enter(role: keyof typeof demo) { setBusy(true); try { await backend.account.login(demo[role].login, demo[role].password); onEnter(); } catch { setBusy(false); } }
+  const [error, setError] = useState('');
+  async function run(work: () => Promise<void>) { setBusy(true); try { await work(); onEnter(); } catch (e) { setError(toServiceError(e).message); setBusy(false); } }
+  const roles = data.own ? [['technician', 'Wejdź do serwisu', 'Dodaj klienta i rower, przyjmij go na serwis i zapisz naprawę. Panel klienta otworzysz potem przyciskiem na górze.'] as const] : DEMO_ROLES;
   return (
     <section className="demo-entry" aria-labelledby="demo-title">
-      <div><h2 id="demo-title">Obejrzyj aplikację</h2><p className="muted">Dane są demonstracyjne. Zmiany widać w obu panelach, a odświeżenie strony przywraca stan początkowy.</p></div>
-      <div className="demo-roles">{DEMO_ROLES.map(([role, label, text]) => <button key={role} type="button" className="glass" disabled={busy} onClick={() => void enter(role)}><strong>{label}</strong><span>{text}</span></button>)}</div>
+      <div><h2 id="demo-title">{data.own ? 'Twoje dane' : 'Obejrzyj aplikację'}</h2><DataSwitch data={data} onChange={(own) => run(() => data.use(own))} /><p className="muted">{dataNote(data)}</p></div>
+      <div className="demo-roles">{roles.map(([role, label, text]) => <button key={role} type="button" className="glass" disabled={busy} onClick={() => void run(() => data.enter(role))}><strong>{label}</strong><span>{text}</span></button>)}</div>
+      {error && <p className="field-error" role="alert">{error}</p>}
     </section>
   );
 }

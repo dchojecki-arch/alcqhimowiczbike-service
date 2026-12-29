@@ -3,8 +3,7 @@
  * przy nich oznaczenie „Dane demonstracyjne". Historia powstaje przez prawdziwe reguły backendu,
  * więc statusy i zalecenia wynikają z wpisów, a nie z ręcznie ustawionych wartości.
  */
-import { createAuth } from '../backend/auth';
-import { createBikeService, type PhotoStorage } from '../backend/bikeService';
+import { createBikeService } from '../backend/bikeService';
 import { hashPassword } from '../backend/passwords';
 import { DEFAULT_SETTINGS } from '../domain/shop';
 import { addDays, DEFAULT_BOOKING, shopDay, slotsFor } from '../domain/workshop';
@@ -24,7 +23,7 @@ export const DEMO_LOGINS = {
   client: { login: 'BK-DEMO-0001', password: 'demo-klient-2026' },
   technician: { login: 'serwis', password: 'demo-serwis-2026' },
 } as const;
-const DEMO_ITERATIONS = 1000;
+export const DEMO_ITERATIONS = 1000;
 
 let bikeCount = 0;
 const bike = (id: string, customerId: string, brand: string, model: string, type: Bicycle['type'], year: number, mileage: number, model3DId: string | null = type): Bicycle =>
@@ -236,12 +235,3 @@ async function addWorkshop(s: Service, today: string, at: (iso: string) => void)
 }
 
 export const demoManifestUrl = (base: string) => (model3DId: string) => `${base}models/bicycles/${encodeURIComponent(model3DId)}/manifest.json`;
-
-/** Kompletna aplikacja w pamięci przeglądarki: reguły, logowanie i dane demonstracyjne. */
-export async function createDemoApp(base: string, photos: DemoPhoto[], photoStorage?: PhotoStorage) {
-  const store = new MemoryStore(await buildDemoSnapshot(photos));
-  return {
-    service: createBikeService({ store, photos: photoStorage, passwordIterations: DEMO_ITERATIONS, resolveManifestUrl: demoManifestUrl(base) }),
-    auth: createAuth({ store, iterations: DEMO_ITERATIONS }),
-  };
-}

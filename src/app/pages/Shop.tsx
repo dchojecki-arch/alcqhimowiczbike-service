@@ -5,10 +5,10 @@ import { CHANNEL_LABELS, CHANNELS, type ShopSettings } from '../../domain/shop';
 import { formatDate, parseMoney } from '../../ui/format';
 import { Icon } from '../../ui/Icon';
 import { Field, QueryView } from '../../ui/primitives';
-import { useApp, useSave } from '../context';
+import { useShell, useSave } from '../context';
 
 export function ShopPage() {
-  const { repository } = useApp();
+  const { repository } = useShell();
   const settings = useQuery('settings', () => repository.getSettings());
   const channels = useQuery('channels', () => repository.getChannels());
   return (
@@ -28,7 +28,7 @@ const amount = (v: number | null) => (v === null ? '' : (v / 100).toFixed(2).rep
 /** Błędny tekst staje się -1, więc odrzuca go wspólna walidacja. */
 const grosze = (t: string) => { const v = parseMoney(t); return v === undefined ? -1 : v; };
 function SettingsForm({ initial }: { initial: ShopSettings }) {
-  const { repository } = useApp();
+  const { repository } = useShell();
   const { busy, errors, save } = useSave();
   const [info, setInfo] = useState(initial.info);
   const [brands, setBrands] = useState(initial.info.brands.join('\n'));
