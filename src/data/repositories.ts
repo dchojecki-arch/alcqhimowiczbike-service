@@ -62,6 +62,8 @@ function fromCall(call: Call): BikeRepository {
     saveComponent: (i) => call('saveComponent', {}, i),
     listCustomers: () => call('listCustomers'),
     createBicycle: (i) => call('createBicycle', {}, i),
+    listStaff: () => call('listStaff'),
+    saveStaff: (i) => call('saveStaff', {}, i),
     issueAccess: (id) => call('issueAccess', {}, { id }),
   };
 }

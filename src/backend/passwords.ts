@@ -33,7 +33,14 @@ function pick(length: number): string {
   return out;
 }
 export const newBikeNumber = () => `BK-${pick(4)}-${pick(4)}`;
+/** Numer klienta jest losowy, żeby z własnego numeru nie dało się odgadnąć cudzego. */
+export const newCustomerNumber = () => `KL-${100_000 + (crypto.getRandomValues(new Uint32Array(1))[0]! % 900_000)}`;
 export const newPassword = () => `${pick(4)}-${pick(4)}-${pick(4)}`.toLowerCase();
+/** „kl 482 913” i „482913” oznaczają ten sam numer klienta. */
+export function normalizeCustomerNumber(input: string): string | null {
+  const digits = /^(?:KL)?(\d{6})$/.exec(input.toUpperCase().replace(/[\s.-]/g, ''))?.[1];
+  return digits ? `KL-${digits}` : null;
+}
 /** „bk 7k4m 2p9x” i „7K4M2P9X” oznaczają ten sam numer. */
 export function normalizeBikeNumber(input: string): string | null {
   const s = input.toUpperCase().replace(/[^A-Z0-9]/g, '');

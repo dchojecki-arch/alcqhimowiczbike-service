@@ -2,7 +2,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAuth } from '../src/backend/auth';
 import type { BikeService } from '../src/backend/bikeService';
-import { normalizeBikeNumber } from '../src/backend/passwords';
+import { normalizeCustomerNumber } from '../src/backend/passwords';
 import { scrubPersonal } from '../src/backend/shopService';
 import type { Store } from '../src/backend/store';
 import { buildDemoSnapshot, DEMO_LOGINS } from '../src/data/demo';
@@ -78,11 +78,12 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
       await expect(s.saveEstimate(TECH, { ...draft, ...patch }), field).rejects.toMatchObject({ code: 'INVALID', fields: { [field]: expect.any(String) } });
   });
 
-  it('klient loguje się numerem dowolnego swojego roweru, w dowolnym zapisie', async () => {
-    for (const login of ['BK-DEMO-0001', 'bk demo 0002', 'demo0001']) {
+  it('klient loguje się numerem klienta w dowolnym zapisie, a numer roweru nie jest loginem', async () => {
+    for (const login of ['KL-100001', 'kl 100 001', '100001']) {
       const { token } = await auth().login({ login, password: DEMO_LOGINS.client.password });
       expect(await auth().authenticate(token)).toMatchObject({ id: CLIENT.id });
     }
+    await expect(auth().login({ login: 'BK-DEMO-0001', password: DEMO_LOGINS.client.password })).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
     const { token } = await auth().login(DEMO_LOGINS.technician);
     expect(await auth().authenticate(token)).toMatchObject({ role: 'technician' });
     clock = new Date(NOW.getTime() + 13 * 3_600_000);
@@ -92,8 +93,8 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
 
   it('nieznany numer i złe hasło dają ten sam błąd, a po pięciu próbach logowanie się blokuje', async () => {
     const wrong = { code: 'UNAUTHENTICATED', message: 'Numer lub hasło się nie zgadza.' };
-    await expect(auth().login({ login: 'BK-ZZZZ-9999', password: 'x' })).rejects.toMatchObject(wrong);
-    for (let i = 0; i < 5; i++) await expect(auth().login({ login: 'BK-DEMO-0001', password: 'x' })).rejects.toMatchObject(wrong);
+    await expect(auth().login({ login: 'KL-999999', password: 'x' })).rejects.toMatchObject(wrong);
+    for (let i = 0; i < 5; i++) await expect(auth().login({ login: 'KL-100001', password: 'x' })).rejects.toMatchObject(wrong);
     await expect(auth().login(DEMO_LOGINS.client)).rejects.toMatchObject({ code: 'RATE_LIMITED' });
     clock = new Date(NOW.getTime() + 16 * 60_000);
     await expect(auth().login(DEMO_LOGINS.client)).resolves.toBeTruthy();
@@ -103,15 +104,34 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
     const a = auth();
     const { token } = await a.login(DEMO_LOGINS.client);
     const access = await s.issueAccess(TECH, { id: 'bic_mtb' });
-    expect(access).toMatchObject({ number: 'BK-DEMO-0001', password: expect.stringMatching(/^[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/) });
+    expect(access).toMatchObject({ customerNumber: 'KL-100001', password: expect.stringMatching(/^[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/) });
     expect(await a.authenticate(token)).toBeNull();
     await expect(a.login(DEMO_LOGINS.client)).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
-    const next = await a.login({ login: access.number, password: access.password });
+    const next = await a.login({ login: access.customerNumber, password: access.password });
     await expect(a.changePassword(CLIENT, { current: 'zle', next: 'nowe-haslo-2026' })).rejects.toMatchObject({ fields: { current: expect.any(String) } });
     await a.changePassword(CLIENT, { current: access.password, next: 'nowe-haslo-2026' });
     expect(await a.authenticate(next.token)).toBeNull();
-    await expect(a.login({ login: access.number, password: 'nowe-haslo-2026' })).resolves.toBeTruthy();
+    await expect(a.login({ login: access.customerNumber, password: 'nowe-haslo-2026' })).resolves.toBeTruthy();
     expect(JSON.stringify(await store.find('credentials', {}))).not.toContain('nowe-haslo');
+  });
+
+  it('konto serwisanta: nowe hasło, zajęty login i wejście właściciela bez hasła startowego', async () => {
+    const a = auth();
+    const jan = await s.saveStaff(TECH, { id: null, name: 'Jan Testowy', login: 'Jan' });
+    expect(jan).toMatchObject({ login: 'jan', password: expect.any(String) });
+    const { token, user } = await a.login({ login: 'jan', password: jan.password });
+    expect(user).toMatchObject({ role: 'technician', name: 'Jan Testowy' });
+    await expect(s.saveStaff(TECH, { id: null, name: 'Inny Jan', login: 'jan' })).rejects.toMatchObject({ fields: { login: expect.any(String) } });
+    await expect(s.saveStaff(TECH, { id: null, name: 'Numer', login: 'kl100001' })).rejects.toMatchObject({ fields: { login: expect.any(String) } });
+    await expect(s.saveStaff(TECH, { id: CLIENT.id, name: 'Obcy', login: 'jan' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const next = await s.saveStaff(TECH, { id: jan.id, name: jan.name, login: 'jan' });
+    expect(await a.authenticate(token)).toBeNull();
+    await expect(a.login({ login: 'jan', password: jan.password })).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+    await expect(a.login({ login: 'jan', password: next.password })).resolves.toBeTruthy();
+    expect((await s.listStaff(TECH)).map((x) => x.login).sort()).toEqual(['jan', 'serwis']);
+    const first = await a.ownerLogin('Właściciel Testowy'), second = await a.ownerLogin('Zmieniona nazwa');
+    expect(second.user).toEqual(first.user);
+    expect(await a.authenticate(first.token)).toMatchObject({ role: 'technician' });
   });
 
   it('każdy rodzaj roweru można dodać, a full ma wahacz zamiast tylnego trójkąta', async () => {
@@ -128,21 +148,21 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
   it('nowy klient z rowerem dostaje działający numer i hasło oraz widzi tylko swój rower', async () => {
     const input = { customerId: null, customerName: 'Ewa Testowa', customerPhone: '600 100 200', customerEmail: null, brand: 'Demo', model: 'Nowy', type: 'gravel-bike', year: 2026, serialNumber: null, frameNumber: null, mileage: 0, optionalParts: ['front_fork'] };
     const access = await s.createBicycle(TECH, input);
-    expect(normalizeBikeNumber(access.number)).toBe(access.number);
-    const { user } = await auth().login({ login: access.number, password: access.password });
+    expect(normalizeCustomerNumber(access.customerNumber)).toBe(access.customerNumber);
+    const { user } = await auth().login({ login: access.customerNumber, password: access.password });
     expect((await s.listBicycles(user)).map((b) => b.bicycle.id)).toEqual([access.bicycleId]);
     const parts = (await s.getBicycleComponents(user, access.bicycleId)).map((c) => c.component.componentRegistryId);
     expect(parts).toContain('front_fork');
     expect(parts).not.toContain('motor');
     expect(await s.createBicycle(TECH, { ...input, customerId: user.customerId })).toMatchObject({ password: null, customerName: 'Ewa Testowa' });
-    for (const f of [s.createBicycle, s.issueAccess, s.listCustomers, s.saveSettings, s.saveComponent, s.addWarranty, s.completeInspection, s.changeLoyalty, s.sendMessage, s.getChannels, s.saveCustomer, s.getCustomer, s.updateBicycle, s.listDeliveries]) await expect((async () => (f as (u: User, raw: unknown) => unknown).call(s, CLIENT, {}))()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    for (const f of [s.createBicycle, s.issueAccess, s.listCustomers, s.saveSettings, s.saveComponent, s.addWarranty, s.completeInspection, s.changeLoyalty, s.sendMessage, s.getChannels, s.saveCustomer, s.getCustomer, s.updateBicycle, s.listDeliveries, s.listStaff, s.saveStaff]) await expect((async () => (f as (u: User, raw: unknown) => unknown).call(s, CLIENT, {}))()).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('paszport do sprzedaży nie zawiera danych klienta, kosztów ani numeru do logowania', async () => {
     await s.createComponentServiceEntry(TECH, { bicycleId: 'bic_mtb', componentId: 'saddle', serviceOrderId: null, serviceDate: '2026-12-20', serviceType: 'INSPECTION', description: 'Kontakt: Anna Nowak, 601 234 567, anna@example.com. Siodło sprawne.', mileage: 2810, statusAfter: 'GOOD', cost: 12345, replacedParts: [], recommendation: null, resolvedIssueIds: [], approved: true });
     const p = await s.getPassport(CLIENT, 'bic_mtb');
     const all = JSON.stringify(p);
-    for (const secret of ['Nowak', 'Anna', '601 234', 'example.com', 'BK-DEMO', 'cus_anna', 'Zieliński', '12345', 'cost', 'ord_']) expect(all, secret).not.toContain(secret);
+    for (const secret of ['Nowak', 'Anna', '601 234', 'example.com', 'BK-DEMO', 'KL-1', 'cus_anna', 'Zieliński', '12345', 'cost', 'ord_']) expect(all, secret).not.toContain(secret);
     expect(p.entries[0]!.description).toContain('Siodło sprawne');
     expect(p.warranties[0]!.inspections.map((i) => i.doneAt !== null)).toEqual([true, true, false]);
     await expect(s.getPassport(PIOTR, 'bic_mtb')).rejects.toMatchObject({ code: 'NOT_FOUND' });

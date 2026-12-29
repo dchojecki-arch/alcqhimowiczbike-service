@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toServiceError, useQuery } from '../data/query';
 import type { ShopInfo } from '../domain/shop';
 import { Logo } from '../ui/Logo';
@@ -54,6 +54,9 @@ function About({ info }: { info: ShopInfo }) {
   );
 }
 
+/** Znacznik w adresie, z którym platforma odsyła właściciela po zalogowaniu. */
+export const OWNER_RETURN = 'wlasciciel';
+
 function Login({ backend, onEnter }: { backend: AppBackend; onEnter: () => void }) {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
@@ -66,17 +69,33 @@ function Login({ backend, onEnter }: { backend: AppBackend; onEnter: () => void 
     try { await backend.account.login(login, password); onEnter(); }
     catch (x) { const s = toServiceError(x); setErrors(Object.keys(s.fields).length ? s.fields : { form: s.message }); setBusy(false); }
   }
+  const owner = backend.account.ownerLogin;
+  async function enterAsOwner() {
+    setBusy(true);
+    try { await owner!(); onEnter(); }
+    catch (x) { setErrors({ owner: toServiceError(x).message }); setBusy(false); }
+  }
+  // Powrót z logowania na platformie: wejście kończy się samo, bez drugiego kliknięcia.
+  const returning = useRef(false);
+  useEffect(() => {
+    if (!owner || returning.current || !new URLSearchParams(location.search).has(OWNER_RETURN)) return;
+    returning.current = true;
+    const url = new URL(location.href); url.searchParams.delete(OWNER_RETURN); history.replaceState(null, '', url);
+    void enterAsOwner();
+  });
   return (
     <section id="logowanie" className="login glass" aria-labelledby="login-title">
       <form className="form" noValidate onSubmit={(e) => void submit(e)}>
-        <div><h2 id="login-title">Zaloguj się</h2><p className="muted">Numer roweru i hasło dostajesz w serwisie przy pierwszej wizycie.</p></div>
-        <Field label="Numer roweru" error={errors.login}>{(p) => <input {...p} name="username" autoComplete="username" autoCapitalize="characters" spellCheck={false} placeholder="BK-0000-0000" value={login} onChange={(e) => setLogin(e.target.value)} />}</Field>
+        <div><h2 id="login-title">Zaloguj się</h2><p className="muted">Numer klienta i hasło dostajesz w serwisie przy pierwszej wizycie.</p></div>
+        <Field label="Numer klienta" error={errors.login}>{(p) => <input {...p} name="username" autoComplete="username" autoCapitalize="characters" spellCheck={false} placeholder="KL-000000" value={login} onChange={(e) => setLogin(e.target.value)} />}</Field>
         <Field label="Hasło" error={errors.password}>{(p) => <input {...p} name="password" type={show ? 'text' : 'password'} autoComplete="current-password" autoCapitalize="none" spellCheck={false} value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
         <label className="check"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /><span>Pokaż hasło</span></label>
         {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
         <button type="submit" className="button button-primary button-wide" disabled={busy}>{busy ? 'Logowanie' : 'Zaloguj się'}</button>
-        <p className="hint">Masz kilka rowerów? Wystarczy numer jednego z nich. Nie pamiętasz hasła? Serwis wygeneruje nowe. Serwisant wpisuje swój login zamiast numeru.</p>
+        {errors.owner && <p className="field-error" role="alert">{errors.owner}</p>}
+        <p className="hint">Jeden numer otwiera wszystkie Twoje rowery. Nie pamiętasz hasła? Serwis wygeneruje nowe. Serwisant wpisuje swój login zamiast numeru.</p>
       </form>
+      {owner && <button type="button" className="link-button" disabled={busy} onClick={() => void enterAsOwner()}>Wejście właściciela serwisu</button>}
       {backend.demo && <p className="hint">Dane do wypróbowania logowania: klient {backend.demo.client.login}, hasło {backend.demo.client.password}. Serwis {backend.demo.technician.login}, hasło {backend.demo.technician.password}.</p>}
     </section>
   );

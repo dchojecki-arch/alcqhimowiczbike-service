@@ -3,7 +3,7 @@ import { open, pick } from './helpers';
 
 test('pełna ścieżka przez serwer i Postgres: serwisant zapisuje, klient widzi', async ({ page }) => {
   const signIn = async (login: string, password: string) => {
-    await page.getByLabel('Numer roweru').fill(login);
+    await page.getByLabel('Numer klienta').fill(login);
     await page.getByLabel('Hasło', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Zaloguj się' }).click();
   };
@@ -23,7 +23,7 @@ test('pełna ścieżka przez serwer i Postgres: serwisant zapisuje, klient widzi
 
   await page.getByRole('button', { name: 'Konto' }).click();
   await page.getByRole('button', { name: 'Wyloguj się' }).click();
-  await signIn('BK-DEMO-0001', 'demo-klient-2026');
+  await signIn('KL-100001', 'demo-klient-2026');
   await expect(page.locator('#bike')).toBeVisible();
   await open(page, '?rower=bic_mtb');
   await pick(page, 'rear_tire', 'Tylna opona');

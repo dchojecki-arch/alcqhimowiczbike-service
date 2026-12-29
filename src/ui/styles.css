@@ -44,6 +44,12 @@ select { appearance: none; padding-right: 34px; text-overflow: ellipsis; backgro
 select option { background: var(--surface); }
 [aria-invalid=true] { border-color: var(--danger) !important; }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 20px; height: 20px; margin: 0; flex: none; }
+.demo-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: 12px; color: var(--muted); font-size: 14px; font-weight: 550; white-space: nowrap; }
+.demo-switch i { position: relative; width: 38px; height: 22px; border-radius: 11px; background: var(--fill-strong); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .35); transition: background .15s; } .demo-switch i::after { content: ''; position: absolute; inset: 3px auto 3px 3px; width: 16px; border-radius: 8px; background: var(--text); transition: translate .15s; }
+.demo-switch[aria-checked=true] { color: #f5cf57; } .demo-switch[aria-checked=true] i { background: #f5cf57; } .demo-switch[aria-checked=true] i::after { translate: 16px 0; background: #1b1605; }
+.demo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 14px; padding: 4px 16px; background: rgb(245 207 87 / .12); color: #f5cf57; font-size: 14px; }
+.link-button { justify-self: start; min-height: 44px; color: var(--accent); font-weight: 550; } .link-button:hover { text-decoration: underline; }
+.staff li { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .segmented { display: flex; gap: 2px; padding: 3px; border-radius: 15px; background: rgb(9 10 11 / .45); }
 .segmented button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 12px; color: var(--muted); font-weight: 550; white-space: nowrap; }
 .segmented button[aria-pressed=true] { background: var(--fill-strong); color: var(--text); box-shadow: inset 0 1px 0 rgb(255 255 255 / .14); }

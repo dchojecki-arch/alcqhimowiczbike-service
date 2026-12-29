@@ -28,7 +28,7 @@ async function connect(): Promise<SqlClient> {
   }
   const { PGlite } = await import('@electric-sql/pglite');
   if (dataDir !== ':memory:') await mkdir(dataDir, { recursive: true });
-  const db = await PGlite.create(dataDir === ':memory:' ? undefined : `${dataDir}/pg-4`);
+  const db = await PGlite.create(dataDir === ':memory:' ? undefined : `${dataDir}/pg-5`);
   const ready = await db.query("select 1 from information_schema.schemata where schema_name = 'bike_service'");
   const client = pgliteClient(db);
   if (!ready.rows.length) { await db.exec(await migrationSql()); await importSnapshot(new PostgresStore(client), await buildDemoSnapshot(DEMO_PHOTOS)); }

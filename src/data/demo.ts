@@ -21,7 +21,7 @@ const PIOTR: User = { id: 'usr_piotr', name: 'Piotr Kowalczyk', role: 'client', 
 
 /** Jawne hasła istnieją tylko dla zmyślonych kont. Serwer produkcyjny nie wczytuje tych danych. */
 export const DEMO_LOGINS = {
-  client: { login: 'BK-DEMO-0001', password: 'demo-klient-2026' },
+  client: { login: 'KL-100001', password: 'demo-klient-2026' },
   technician: { login: 'serwis', password: 'demo-serwis-2026' },
 } as const;
 const DEMO_ITERATIONS = 1000;
@@ -135,7 +135,7 @@ export async function buildDemoSnapshot(photos: DemoPhoto[] = [], today = new Da
     .map(async ([u, login, password]) => ({ id: u.id, login, passwordHash: await hashPassword(password, DEMO_ITERATIONS), changedAt })));
   // Dane firmy, marki i zasady karty są prawdziwe. Zmyślone są osoby, rowery i wpisy.
   snap.settings = [{ id: 'shop', data: DEFAULT_SETTINGS }];
-  snap.customers = [{ id: 'cus_anna', name: 'Anna Nowak', phone: null, email: null }, { id: 'cus_piotr', name: 'Piotr Kowalczyk', phone: null, email: null }];
+  snap.customers = [{ id: 'cus_anna', number: 'KL-100001', name: 'Anna Nowak', phone: null, email: null }, { id: 'cus_piotr', number: 'KL-100002', name: 'Piotr Kowalczyk', phone: null, email: null }];
   snap.bicycles = structuredClone(BIKES);
   snap.orders = ORDERS.map(([id, bicycleId, title, openedAt, status], i): ServiceOrder => ({ id, bicycleId, number: `DEMO/${String(i + 1).padStart(3, '0')}`, title, openedAt, status }));
   for (const b of BIKES) {

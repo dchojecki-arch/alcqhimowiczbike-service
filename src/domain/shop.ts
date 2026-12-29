@@ -171,7 +171,7 @@ export const createBicycleInput = z.object({
   optionalParts: z.array(id).max(60),
 }).superRefine((v, ctx) => { if (!v.customerId && v.customerName.length < 2) ctx.addIssue({ code: 'custom', path: ['customerName'], message: 'Podaj imię i nazwisko klienta' }); });
 export type CreateBicycleInput = z.input<typeof createBicycleInput>;
-export const customerRowSchema = z.object({ id, name: z.string(), phone: z.string().nullable(), email: z.string().nullable(), bikes: z.array(z.object({ id, label: z.string(), number: z.string() })) });
+export const customerRowSchema = z.object({ id, number: z.string(), name: z.string(), phone: z.string().nullable(), email: z.string().nullable(), bikes: z.array(z.object({ id, label: z.string(), number: z.string() })) });
 export type CustomerRow = z.infer<typeof customerRowSchema>;
 /** Rower na karcie klienta: dane do edycji i to, co wymaga reakcji serwisu. */
 export const customerBikeSchema = bicycleSchema.extend({
@@ -184,7 +184,7 @@ export type CustomerBike = z.infer<typeof customerBikeSchema>;
 export const customerDetailsSchema = customerSchema.extend({ bikes: z.array(customerBikeSchema) });
 export type CustomerDetails = z.infer<typeof customerDetailsSchema>;
 /** Hasło wraca tylko raz, zaraz po wygenerowaniu. W bazie zostaje wyłącznie jego skrót. */
-export const accessSchema = z.object({ bicycleId: id, number: z.string(), password: z.string().nullable(), customerName: z.string() });
+export const accessSchema = z.object({ bicycleId: id, customerNumber: z.string(), password: z.string().nullable(), customerName: z.string() });
 export type Access = z.infer<typeof accessSchema>;
 
 /* ---- Ustawienia serwisu ---- */
@@ -226,9 +226,17 @@ export const DEFAULT_SETTINGS: ShopSettings = {
 
 /* ---- Logowanie ---- */
 
-export const loginInput = z.object({ login: z.string().trim().min(1, 'Podaj numer roweru').max(80), password: z.string().min(1, 'Podaj hasło').max(200) });
+export const loginInput = z.object({ login: z.string().trim().min(1, 'Podaj numer klienta').max(80), password: z.string().min(1, 'Podaj hasło').max(200) });
 export const changePasswordInput = z.object({ current: z.string().min(1, 'Podaj obecne hasło').max(200), next: z.string().min(10, 'Hasło musi mieć co najmniej 10 znaków').max(200) });
 export type ChangePasswordInput = z.infer<typeof changePasswordInput>;
+
+/** Konto pracownika serwisu. Hasło wraca tylko raz, zaraz po wygenerowaniu. */
+export const staffInput = z.object({ /** Istniejące konto, któremu ustawiamy nowe hasło, albo null dla nowego. */ id: id.nullable(), name: text(120, 2, 'Podaj imię i nazwisko'), login: z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9._-]{2,40}$/, 'Małe litery i cyfry, co najmniej 3 znaki, pierwsza litera') });
+export type StaffInput = z.input<typeof staffInput>;
+export const staffSchema = z.object({ id, name: z.string(), login: z.string() });
+export type Staff = z.infer<typeof staffSchema>;
+export const staffAccessSchema = staffSchema.extend({ password: z.string() });
+export type StaffAccess = z.infer<typeof staffAccessSchema>;
 
 export interface Credential { id: string; login: string | null; passwordHash: string; changedAt: string }
 export interface SessionRow { id: string; userId: string; expiresAt: string }

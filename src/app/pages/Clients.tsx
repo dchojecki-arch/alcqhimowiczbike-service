@@ -20,9 +20,10 @@ export function ClientsPage() {
   const customers = useQuery('customers', () => repository.listCustomers(), version);
   const [access, setAccess] = useState<Access | null>(null);
   /** Pusty tekst oznacza nowego klienta. */
-  const [adding, setAdding] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(overview.bicycle.id ? null : '');
   const [query, setQuery] = useState('');
   const details = useRef<HTMLDivElement>(null);
+  // Pusty numer oznacza serwis, który nie ma jeszcze żadnego klienta.
   const customerId = overview.bicycle.customerId, q = searchable(query);
   function choose(bicycleId: string) {
     setAdding(null);
@@ -36,10 +37,10 @@ export function ClientsPage() {
       {adding !== null && <BikeForm key={adding} customerId={adding} onClose={() => setAdding(null)} onAccess={(a) => { setAdding(null); setAccess(a); }} />}
       <div className="clients">
         <section className="card glass"><h3>Wszyscy klienci</h3>
-          <Field label="Szukaj" hint="Nazwisko, telefon, e-mail, rower lub jego numer.">{(p) => <input {...p} type="search" value={query} onChange={(e) => setQuery(e.target.value)} />}</Field>
-          <QueryView query={customers}>{(rows) => { const list = rows.filter((c) => !q || searchable([c.name, c.phone, c.email, ...c.bikes.map((b) => `${b.number} ${b.label}`)].join(' ')).includes(q)); return list.length ? <ul className="customers">{list.map((c) => <li key={c.id}><button type="button" aria-current={c.id === customerId || undefined} disabled={!c.bikes.length} onClick={() => choose(c.id === customerId ? overview.bicycle.id : c.bikes[0]!.id)}><span className="item-name">{c.name}</span><small>{plural(c.bikes.length, 'rower', 'rowery', 'rowerów')}</small></button></li>)}</ul> : <EmptyNote title="Nie znaleziono klienta" />; }}</QueryView>
+          <Field label="Szukaj" hint="Nazwisko, numer klienta, telefon, e-mail lub rower.">{(p) => <input {...p} type="search" value={query} onChange={(e) => setQuery(e.target.value)} />}</Field>
+          <QueryView query={customers}>{(rows) => { const list = rows.filter((c) => !q || searchable([c.name, c.number, c.phone, c.email, ...c.bikes.map((b) => `${b.number} ${b.label}`)].join(' ')).includes(q)); return list.length ? <ul className="customers">{list.map((c) => <li key={c.id}><button type="button" aria-current={c.id === customerId || undefined} disabled={!c.bikes.length} onClick={() => choose(c.id === customerId ? overview.bicycle.id : c.bikes[0]!.id)}><span className="item-name">{c.name}</span><small>{c.number}, {plural(c.bikes.length, 'rower', 'rowery', 'rowerów')}</small></button></li>)}</ul> : <EmptyNote title={rows.length ? 'Nie znaleziono klienta' : 'Nie ma jeszcze klientów'} />; }}</QueryView>
         </section>
-        <div ref={details} tabIndex={-1} className="page-list client-details" role="region" aria-label="Wybrany klient"><Client key={customerId} customerId={customerId} onAccess={setAccess} onAddBike={() => { setAdding(customerId); document.querySelector('.page')?.scrollTo({ top: 0 }); }} /></div>
+        <div ref={details} tabIndex={-1} className="page-list client-details" role="region" aria-label="Wybrany klient">{customerId && <Client key={customerId} customerId={customerId} onAccess={setAccess} onAddBike={() => { setAdding(customerId); document.querySelector('.page')?.scrollTo({ top: 0 }); }} />}</div>
       </div>
       {access && <AccessCard access={access} onClose={() => setAccess(null)} />}
     </div></div>
@@ -67,14 +68,13 @@ function Profile({ customer: c, onAccess }: { customer: CustomerDetails; onAcces
   if (mode === 'edit') return (
     <form className="card glass form" noValidate aria-label="Dane klienta" onSubmit={(e) => { e.preventDefault(); void form.save(() => repository.saveCustomer({ id: c.id, name: f.name, phone: orNull(f.phone), email: orNull(f.email) }), 'Dane klienta zapisane.').then((r) => { if (r) setMode('view'); }); }}>
       <h3>Dane klienta</h3>{field('name', 'Imię i nazwisko')}<div className="grid-2">{field('phone', 'Telefon', 'tel')}{field('email', 'E-mail', 'email')}</div>
-      <p className="hint">Na ten numer i adres wychodzą powiadomienia.</p>
       {form.errors.form && <p className="field-error" role="alert">{form.errors.form}</p>}
       <div className="row wrap"><button type="submit" className="button button-primary" disabled={form.busy}>{form.busy ? 'Zapisywanie' : 'Zapisz dane'}</button><button type="button" className="button" onClick={() => setMode('view')}>Anuluj</button></div>
     </form>
   );
   return (
     <section className="card glass"><h3>{c.name}</h3>
-      <dl className="facts"><div><dt>Telefon</dt><dd><Phone value={c.phone} /></dd></div><div><dt>E-mail</dt><dd>{c.email ? <a className="tel" href={`mailto:${c.email}`}>{c.email}</a> : <span className="muted">Nie podano</span>}</dd></div></dl>
+      <dl className="facts"><div><dt>Numer klienta</dt><dd><code>{c.number}</code></dd></div><div><dt>Telefon</dt><dd><Phone value={c.phone} /></dd></div><div><dt>E-mail</dt><dd>{c.email ? <a className="tel" href={`mailto:${c.email}`}>{c.email}</a> : <span className="muted">Nie podano</span>}</dd></div></dl>
       {mode === 'password' ? <div className="note"><p>Obecne hasło przestanie działać, a klient zostanie wylogowany ze wszystkich urządzeń.</p><div className="row wrap"><button type="button" className="button button-primary" disabled={access.busy} onClick={() => void access.save(() => repository.issueAccess(c.bikes[0]!.id), 'Nowe hasło jest gotowe.').then((a) => { if (a) { setMode('view'); onAccess(a); } })}>{access.busy ? 'Tworzenie' : 'Wygeneruj'}</button><button type="button" className="button" onClick={() => setMode('view')}>Anuluj</button></div></div>
         : <div className="row wrap"><button type="button" className="button" onClick={edit}><Icon name="edit" />Edytuj dane</button><button type="button" className="button" onClick={() => setMode('password')}><Icon name="key" />Wygeneruj nowe hasło</button></div>}
       {access.errors.form && <p className="field-error" role="alert">{access.errors.form}</p>}
@@ -141,12 +141,13 @@ function Message({ customer: c }: { customer: CustomerDetails }) {
   const bicycleId = overview.bicycle.id;
   const channels = useQuery('channels', () => repository.getChannels());
   const deliveries = useQuery(`deliveries/${c.id}`, () => repository.listDeliveries(bicycleId), version);
+  const connected = channels.data ? CHANNELS.filter((k) => channels.data![k]) : [];
   const reach = channels.data && CHANNELS.filter((k) => channels.data![k] && (k === 'SMS' ? c.phone : c.email)).map((k) => CHANNEL_LABELS[k]);
   return (
     <form className="card glass form" noValidate aria-label="Powiadomienie do klienta" onSubmit={(e) => { e.preventDefault(); void save(() => repository.sendMessage({ bicycleId, title, body }), 'Powiadomienie wysłane do klienta.').then((r) => { if (r) { setTitle(''); setBody(''); } }); }}>
       <h3>Powiadomienie do klienta</h3>
       <Field label="Tytuł" error={errors.title}>{(p) => <input {...p} value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
-      <Field label="Treść" error={errors.body} hint={reach?.length ? `Klient zobaczy je w aplikacji i dostanie: ${reach.join(', ')}.` : 'Klient zobaczy je w aplikacji pod ikoną dzwonka. SMS i e-mail nie wyjdą.'}>{(p) => <textarea {...p} rows={3} value={body} onChange={(e) => setBody(e.target.value)} />}</Field>
+      <Field label="Treść" error={errors.body} hint={reach?.length ? `Klient zobaczy je w aplikacji i dostanie: ${reach.join(', ')}.` : `Klient zobaczy je w aplikacji pod ikoną dzwonka.${connected.length ? ' Poza aplikację nic nie wyjdzie, bo brakuje kontaktu do klienta.' : ''}`}>{(p) => <textarea {...p} rows={3} value={body} onChange={(e) => setBody(e.target.value)} />}</Field>
       {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
       <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Wysyłanie' : 'Wyślij powiadomienie'}</button>
       {Boolean(deliveries.data?.length) && <><h4>Wysłane poza aplikację</h4><ul className="recent">{deliveries.data!.slice(0, 5).map((d) => <li key={d.id}><time dateTime={d.createdAt}>{formatDate(d.createdAt)}</time><span>{CHANNEL_LABELS[d.channel]}: {d.title} <small>{DELIVERY_LABELS[d.status]}{d.error ? `. ${d.error}` : ''}</small></span></li>)}</ul></>}
@@ -156,12 +157,12 @@ function Message({ customer: c }: { customer: CustomerDetails }) {
 
 function AccessCard({ access: a, onClose }: { access: Access; onClose: () => void }) {
   const { notify } = useApp();
-  const copy = async () => { try { await navigator.clipboard.writeText(`Numer roweru: ${a.number}${a.password ? `\nHasło: ${a.password}` : ''}`); notify('Skopiowano dane do logowania.'); } catch { notify('Nie udało się skopiować. Przepisz dane ręcznie.', 'error'); } };
+  const copy = async () => { try { await navigator.clipboard.writeText(`Numer klienta: ${a.customerNumber}${a.password ? `\nHasło: ${a.password}` : ''}`); notify('Skopiowano dane do logowania.'); } catch { notify('Nie udało się skopiować. Przepisz dane ręcznie.', 'error'); } };
   return (
     <Modal label="Dane do logowania" className="dialog" onClose={onClose}>
       <div className="dialog-body stack"><h2>Dane do logowania</h2><p>{a.customerName}</p>
-        <dl className="access"><div><dt>Numer roweru</dt><dd>{a.number}</dd></div>{a.password && <div><dt>Hasło</dt><dd data-testid="password">{a.password}</dd></div>}</dl>
-        <p className="hint">{a.password ? 'Przekaż te dane klientowi teraz. Hasła nie da się później odczytać, można tylko wygenerować nowe.' : 'Klient loguje się swoim dotychczasowym hasłem. Może użyć numeru dowolnego ze swoich rowerów.'}</p>
+        <dl className="access"><div><dt>Numer klienta</dt><dd>{a.customerNumber}</dd></div>{a.password && <div><dt>Hasło</dt><dd data-testid="password">{a.password}</dd></div>}</dl>
+        <p className="hint">{a.password ? 'Przekaż te dane klientowi teraz. Hasła nie da się później odczytać, można tylko wygenerować nowe.' : 'Klient loguje się swoim numerem i dotychczasowym hasłem. Nowy rower zobaczy na tym samym koncie.'}</p>
         <div className="row wrap"><button type="button" className="button button-primary" onClick={() => void copy()}>Kopiuj dane</button><button type="button" className="button" onClick={onClose}>Gotowe</button></div>
       </div>
     </Modal>
@@ -195,7 +196,7 @@ function BikeForm({ customerId: first, onClose, onAccess }: { customerId: string
       </details>
       <p className="hint">Model 3D pokaże typowy rower tego rodzaju, a nie dokładnie ten egzemplarz.</p>
       {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
-      <div className="row wrap"><button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Zapisywanie' : 'Dodaj rower i wydaj numer'}</button><button type="button" className="button" onClick={onClose}>Anuluj</button></div>
+      <div className="row wrap"><button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Zapisywanie' : customerId ? 'Dodaj rower' : 'Dodaj klienta i wydaj hasło'}</button><button type="button" className="button" onClick={onClose}>Anuluj</button></div>
     </form>
   );
 }

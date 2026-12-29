@@ -76,6 +76,6 @@ describe('serwer HTTP', () => {
   });
   it('błędne hasło daje komunikat w formularzu, a hasło nie wraca w odpowiedzi', async () => {
     const account = createHttpAccount('http://x/api', (url, init) => handle(new Request(url as string, init)));
-    await expect(account.login('BK-DEMO-0001', 'zle-haslo')).rejects.toMatchObject({ code: 'UNAUTHENTICATED', message: 'Numer lub hasło się nie zgadza.' });
+    await expect(account.login('KL-100001', 'zle-haslo')).rejects.toMatchObject({ code: 'UNAUTHENTICATED', message: 'Numer lub hasło się nie zgadza.' });
   });
 });

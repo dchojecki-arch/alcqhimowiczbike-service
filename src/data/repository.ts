@@ -5,7 +5,7 @@ import type {
 
 import type {
   Access, AddWarrantyInput, ChangePasswordInput, Channels, DeliveryView, CompleteInspectionInput, CreateBicycleInput, CustomerDetails, CustomerRow, DecideEstimateInput, Estimate, LoyaltyCard, LoyaltyInput, MessageInput, Notification,
-  Passport, SaveComponentInput, SaveCustomerInput, SaveEstimateInput, ShopInfo, ShopSettings, UpdateBicycleInput, WarrantyInspection, WarrantyView,
+  Passport, SaveComponentInput, SaveCustomerInput, SaveEstimateInput, ShopInfo, ShopSettings, Staff, StaffAccess, StaffInput, UpdateBicycleInput, WarrantyInspection, WarrantyView,
 } from '../domain/shop';
 import type {
   Appointment, AppointmentView, BookingDay, CancelAppointmentInput, Intake, ReceiveBicycleInput, RepairState, SaveAppointmentInput, SaveCardInput, ServiceCard, ServiceCardView, SetCardStatusInput, SetTaskInput,
@@ -16,6 +16,8 @@ export interface AccountClient {
   getShopInfo(): Promise<ShopInfo>;
   login(login: string, password: string): Promise<void>;
   logout(): Promise<void>;
+  /** Wejście właściciela przez konto platformy, na której działa aplikacja. Brak, gdy platforma tego nie oferuje. */
+  ownerLogin?(): Promise<void>;
   changePassword(input: ChangePasswordInput): Promise<void>;
 }
 
@@ -77,4 +79,6 @@ export interface BikeRepository {
   listCustomers(): Promise<CustomerRow[]>;
   createBicycle(input: CreateBicycleInput): Promise<Access>;
   issueAccess(bicycleId: string): Promise<Access>;
+  listStaff(): Promise<Staff[]>;
+  saveStaff(input: StaffInput): Promise<StaffAccess>;
 }

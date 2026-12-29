@@ -3,14 +3,14 @@ import { COMPONENT_REGISTRY, isAssembly, isStandardPart, getRegistryEntry, requi
 import {
   addWarrantyInput, completeInspectionInput, createBicycleInput, decideEstimateInput, earnsStamp, estimateRefInput, estimateTotal, inspectionState, loyaltyInput, messageInput,
   saveComponentInput, saveCustomerInput, saveEstimateInput, shopSettingsSchema, updateBicycleInput,
-  type Access, type Channels, type CustomerBike, type CustomerDetails, type CustomerRow, type DeliveryView, type Estimate, type LoyaltyCard, type Notification, type Passport, type ShopInfo, type ShopSettings, type WarrantyInspection, type WarrantyView,
+  staffInput, type Staff, type StaffAccess, type Access, type Channels, type CustomerBike, type CustomerDetails, type CustomerRow, type DeliveryView, type Estimate, type LoyaltyCard, type Notification, type Passport, type ShopInfo, type ShopSettings, type WarrantyInspection, type WarrantyView,
 } from '../domain/shop';
 import { needsAction } from '../domain/status';
 import { isUpcoming } from '../domain/workshop';
 import { revokeSessions } from './auth';
 import { ServiceError } from './errors';
 import { bikeLabel as label, invalid, parse, plDate, readSettings, type Guards } from './guards';
-import { hashPassword, newBikeNumber, newPassword } from './passwords';
+import { hashPassword, newBikeNumber, newCustomerNumber, newPassword, normalizeCustomerNumber } from './passwords';
 import type { Store } from './store';
 
 const zloty = (grosze: number) => `${(grosze / 100).toFixed(2).replace('.', ',')} zł`;
@@ -49,6 +49,12 @@ export function createShopService({ store, now, newId, guards, passwordIteration
   async function stamp(db: Store, bike: Bicycle, note: string, sourceId: string) {
     if ((await db.find('loyaltyEvents', { sourceId })).length) return;
     await db.insert('loyaltyEvents', { id: newId(), customerId: bike.customerId, points: 1, note, sourceId, createdAt: now().toISOString() });
+  }
+
+  async function freshCustomerNumber(db: Store): Promise<string> {
+    let number = newCustomerNumber();
+    while ((await db.find('customers', { number })).length) number = newCustomerNumber();
+    return number;
   }
 
   async function warranties(bicycleId: string): Promise<WarrantyView[]> {
@@ -392,7 +398,7 @@ export function createShopService({ store, now, newId, guards, passwordIteration
         return next;
       });
     },
-    /** Nowy rower dostaje numer. Nowy klient dostaje też hasło, pokazane tylko raz. */
+    /** Nowy klient dostaje numer klienta i hasło, pokazane tylko raz. Rower dostaje własny numer w książce serwisowej. */
     async createBicycle(user: User, raw: unknown): Promise<Access> {
       requirePermission(user, 'shop:manage');
       const { customerId, customerName, customerPhone, customerEmail, optionalParts, ...facts } = parse(createBicycleInput, raw);
@@ -401,7 +407,7 @@ export function createShopService({ store, now, newId, guards, passwordIteration
       return store.transaction(async (tx) => {
         const existing = customerId ? await tx.get('customers', customerId) : null;
         if (customerId && !existing) throw invalid('customerId', 'Nie znaleziono klienta');
-        const customer = existing ?? { id: newId(), name: customerName, phone: customerPhone, email: customerEmail };
+        const customer = existing ?? { id: newId(), number: await freshCustomerNumber(tx), name: customerName, phone: customerPhone, email: customerEmail };
         const at = now().toISOString();
         if (!existing) {
           const account: User = { id: newId(), name: customer.name, role: 'client', customerId: customer.id };
@@ -416,7 +422,41 @@ export function createShopService({ store, now, newId, guards, passwordIteration
         for (const r of COMPONENT_REGISTRY) if (isStandardPart(r, facts.type) || optionalParts.includes(r.componentId))
           await tx.insert('components', blankPart(bike.id, r.componentId));
         await audit(tx, user, 'bicycle.create', 'bicycles', bike.id, `${label(bike)}, ${number}`);
-        return { bicycleId: bike.id, number, password, customerName: customer.name };
+        return { bicycleId: bike.id, customerNumber: customer.number, password, customerName: customer.name };
+      });
+    },
+    /* ---- Konta serwisantów ---- */
+
+    async listStaff(user: User): Promise<Staff[]> {
+      requirePermission(user, 'shop:manage');
+      const [users, credentials] = await Promise.all([store.find('users', { role: 'technician' }), store.find('credentials', {})]);
+      const login = new Map(credentials.map((c) => [c.id, c.login]));
+      return users.flatMap(({ id, name }) => { const l = login.get(id); return l ? [{ id, name, login: l }] : []; }).sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+    },
+    /** Zakłada konto serwisanta albo ustawia istniejącemu nowe hasło i kończy jego sesje. */
+    async saveStaff(user: User, raw: unknown): Promise<StaffAccess> {
+      requirePermission(user, 'shop:manage');
+      const input = parse(staffInput, raw);
+      if (normalizeCustomerNumber(input.login)) throw invalid('login', 'Taki login wygląda jak numer klienta');
+      const password = newPassword();
+      const passwordHash = await hashPassword(password, passwordIterations);
+      return store.transaction(async (tx) => {
+        const changedAt = now().toISOString();
+        const { name, login } = input;
+        const [known] = await tx.find('credentials', { login });
+        if (input.id) {
+          if (known?.id !== input.id) throw new ServiceError('NOT_FOUND', 'Nie znaleziono konta serwisanta.');
+          await tx.update('credentials', input.id, { passwordHash, changedAt });
+          await revokeSessions(tx, input.id, changedAt);
+          await audit(tx, user, 'staff.password', 'users', input.id, login);
+          return { id: input.id, name: (await tx.get('users', input.id))!.name, login, password };
+        }
+        if (known) throw invalid('login', 'Ten login jest już zajęty');
+        const id = newId();
+        await tx.insert('users', { id, name, role: 'technician', customerId: null });
+        await tx.insert('credentials', { id, login, passwordHash, changedAt });
+        await audit(tx, user, 'staff.create', 'users', id, login);
+        return { id, name, login, password };
       });
     },
     /** Nowe hasło klienta. Poprzednie i wszystkie otwarte sesje przestają działać. */
@@ -434,8 +474,8 @@ export function createShopService({ store, now, newId, guards, passwordIteration
         if (await tx.get('credentials', account.id)) await tx.update('credentials', account.id, { passwordHash, changedAt: at });
         else await tx.insert('credentials', { id: account.id, login: null, passwordHash, changedAt: at });
         await revokeSessions(tx, account.id, at);
-        await audit(tx, user, 'access.issue', 'users', account.id, `Nowe hasło, numer ${bike.number}`);
-        return { bicycleId: bike.id, number: bike.number, password, customerName: customer.name };
+        await audit(tx, user, 'access.issue', 'users', account.id, `Nowe hasło, klient ${customer.number}`);
+        return { bicycleId: bike.id, customerNumber: customer.number, password, customerName: customer.name };
       });
     },
   };

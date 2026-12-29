@@ -10,6 +10,13 @@ export interface HandlerDeps {
   /** W produkcji ciasteczko sesji działa wyłącznie przez HTTPS. */
   secureCookies: boolean;
   photos: PhotoFiles;
+  /**
+   * `Strict` jest domyślne. Gdy platforma pokazuje aplikację w ramce z innej domeny, ciasteczko musi być `None; Partitioned`,
+   * a przed zapisem z obcej strony chronią wtedy typ JSON i nagłówek Sec-Fetch-Site sprawdzane w `readJson`.
+   */
+  sameSite?: 'Strict' | 'None; Partitioned';
+  /** Rozpoznaje właściciela po koncie platformy. Zwraca null dla niezalogowanych i rzuca FORBIDDEN dla pozostałych. */
+  owner?(request: Request): Promise<{ name: string } | null>;
   onError?(error: unknown): void;
 }
 const MAX_BODY = 18 * 1024 * 1024;
@@ -38,19 +45,21 @@ async function readJson(request: Request): Promise<unknown> {
 }
 
 /** Serwer HTTP oparty na standardowych Request i Response. Działa w Node, w funkcjach Vercel i w Supabase Edge. */
-export function createHandler({ service, auth, secureCookies, photos, onError = console.error }: HandlerDeps) {
-  const sessionCookie = (value: string, maxAge: number) => `${COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secureCookies ? '; Secure' : ''}`;
+export function createHandler({ service, auth, secureCookies, photos, sameSite = 'Strict', owner, onError = console.error }: HandlerDeps) {
+  const sessionCookie = (value: string, maxAge: number) => `${COOKIE}=${value}; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=${maxAge}${secureCookies ? '; Secure' : ''}`;
+  const signedIn = (s: { token: string; expiresAt: string }) => { const r = json({ ok: true }); r.headers.set('set-cookie', sessionCookie(s.token, Math.floor((Date.parse(s.expiresAt) - Date.now()) / 1000))); return r; };
   const signedOut = () => { const r = json({ ok: true }); r.headers.set('set-cookie', sessionCookie('', 0)); return r; };
   return async (request: Request): Promise<Response> => {
     try {
       const path = new URL(request.url).pathname.replace(/^\/api(?=\/)/, '');
       const token = sessionToken(request);
       if (path === '/shop' && request.method === 'GET') return json(await service.getPublicInfo());
-      if (path === '/auth/login' && request.method === 'POST') {
-        const s = await auth.login(await readJson(request));
-        const r = json({ ok: true });
-        r.headers.set('set-cookie', sessionCookie(s.token, Math.floor((Date.parse(s.expiresAt) - Date.now()) / 1000)));
-        return r;
+      if (path === '/auth/login' && request.method === 'POST') return signedIn(await auth.login(await readJson(request)));
+      if (owner && path === '/auth/owner' && request.method === 'POST') {
+        await readJson(request);
+        const who = await owner(request);
+        if (!who) throw new ServiceError('UNAUTHENTICATED', 'Zaloguj się na konto właściciela aplikacji.');
+        return signedIn(await auth.ownerLogin(who.name));
       }
       if (path === '/auth/logout' && request.method === 'POST') { await readJson(request); await auth.logout(token); return signedOut(); }
       const user = await auth.authenticate(token);

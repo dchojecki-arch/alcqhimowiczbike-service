@@ -12,7 +12,7 @@ type Columns<T> = { [K in keyof T]-?: Kind };
 /** Jawna lista kolumn. Nazwy nigdy nie pochodzą z danych wejściowych. */
 const COLUMNS: { [T in TableName]: Columns<Tables[T]> } = {
   users: { id: 'text', name: 'text', role: 'text', customerId: 'text' },
-  customers: { id: 'text', name: 'text', phone: 'text', email: 'text' },
+  customers: { id: 'text', number: 'text', name: 'text', phone: 'text', email: 'text' },
   bicycles: { id: 'text', customerId: 'text', number: 'text', brand: 'text', model: 'text', type: 'text', serialNumber: 'text', frameNumber: 'text', year: 'text', mileage: 'text', model3DId: 'text' },
   components: { id: 'text', bicycleId: 'text', componentRegistryId: 'text', manufacturer: 'text', model: 'text', catalogNumber: 'text', serialNumber: 'text', installationDate: 'date', mileageAtInstallation: 'text', status: 'text', specifications: 'json' },
   orders: { id: 'text', bicycleId: 'text', number: 'text', title: 'text', openedAt: 'date', status: 'text' },

@@ -7,14 +7,14 @@ const view = (p: Page, name: string) => p.getByRole('navigation', { name: 'Widok
 /** Przełącza konto bez odświeżania strony, bo dane demo żyją w pamięci karty. */
 const as = (p: Page, role: 'Klient' | 'Serwisant') => p.getByRole('group', { name: 'Panel' }).getByRole('button', { name: role }).click();
 
-test('przed logowaniem widać marki, usługi i kontakt, a wejście wymaga numeru roweru i hasła', async ({ page }) => {
+test('przed logowaniem widać marki, usługi i kontakt, a wejście wymaga numeru klienta i hasła', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Autoryzowany dealer' })).toContainText('Cannondale');
   await expect(page.getByRole('region', { name: 'Centrum serwisowe e-bike' })).toContainText('Avinox');
   await expect(page.getByRole('region', { name: 'Usługi serwisu' })).toContainText('Bikefitting');
   await expect(page.getByRole('navigation', { name: 'Widoki' })).toHaveCount(0);
   const send = page.getByRole('button', { name: 'Zaloguj się' });
-  await page.getByLabel('Numer roweru').fill('bk demo 0001');
+  await page.getByLabel('Numer klienta').fill('kl 100 001');
   await page.getByLabel('Hasło', { exact: true }).fill('zle-haslo');
   await send.click();
   await expect(page.getByRole('alert')).toHaveText('Numer lub hasło się nie zgadza.');
@@ -115,21 +115,21 @@ test('serwisant dodaje nowego klienta z rowerem, a wydane dane pozwalają się z
   await form.getByLabel('Rodzaj roweru').selectOption('ebike');
   await form.getByLabel('Marka').fill('Demo');
   await form.getByLabel('Model').fill('Nowy');
-  await form.getByRole('button', { name: 'Dodaj rower i wydaj numer' }).click();
+  await form.getByRole('button', { name: 'Dodaj klienta i wydaj hasło' }).click();
   const access = page.getByRole('dialog', { name: 'Dane do logowania' });
   const number = await access.locator('dd').first().innerText();
   const password = await access.getByTestId('password').innerText();
-  expect(number).toMatch(/^BK-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  expect(number).toMatch(/^KL-\d{6}$/);
   await access.getByRole('button', { name: 'Gotowe' }).click();
   await expect(page.getByRole('region', { name: 'Wybrany klient' }).getByRole('link', { name: '+48600100200' })).toBeVisible();
   await page.getByLabel('Tytuł').fill('Rower dodany');
   await page.getByLabel('Treść').fill('Zapraszamy na przegląd zerowy.');
-  await expect(page.getByText('SMS i e-mail nie wyjdą.')).toBeVisible();
+  await expect(page.getByText('Klient zobaczy je w aplikacji pod ikoną dzwonka.')).toBeVisible();
   await page.getByRole('button', { name: 'Wyślij powiadomienie' }).click();
   await expect(page.getByText('Powiadomienie wysłane do klienta.')).toBeVisible();
   await page.getByRole('button', { name: 'Konto' }).click();
   await page.getByRole('button', { name: 'Wyloguj się' }).click();
-  await page.getByLabel('Numer roweru').fill(number);
+  await page.getByLabel('Numer klienta').fill(number);
   await page.getByLabel('Hasło', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Zaloguj się' }).click();
   await expect(page.locator('#bike')).toContainText('Demo Nowy');

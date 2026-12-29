@@ -1,6 +1,6 @@
 # Bike Service OS
 
-Aplikacja serwisu rowerowego. Klient loguje się numerem roweru i hasłem, a potem widzi model 3D swojego roweru, historię serwisów, kosztorysy, terminy, paszport roweru i kartę lojalnościową. Serwisant prowadzi te dane w tym samym interfejsie, a różnice wynikają z uprawnień.
+Aplikacja serwisu rowerowego. Klient loguje się numerem klienta i hasłem, a potem widzi model 3D swojego roweru, historię serwisów, kosztorysy, terminy, paszport roweru i kartę lojalnościową. Serwisant prowadzi te dane w tym samym interfejsie, a różnice wynikają z uprawnień.
 
 | Widok | Klient | Serwisant |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ npm run dev:api        # http://localhost:8787
 npm run dev:http       # http://localhost:5173
 ```
 
-Dane demonstracyjne: klient `BK-DEMO-0001` / `demo-klient-2026`, serwisant `serwis` / `demo-serwis-2026`.
+Dane demonstracyjne: klient `KL-100001` / `demo-klient-2026`, serwisant `serwis` / `demo-serwis-2026`.
 
 ## Prawdziwa baza
 

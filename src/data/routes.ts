@@ -4,7 +4,7 @@ import {
   recommendationSchema, serviceBookSchema, serviceHistorySchema, serviceOrderSchema, sessionSchema, type User,
 } from '../domain/entities';
 import {
-  accessSchema, channelsSchema, deliveryViewSchema, customerDetailsSchema, customerRowSchema, estimateSchema, inspectionSchema, loyaltyCardSchema, notificationSchema, passportSchema, shopSettingsSchema, warrantyViewSchema,
+  accessSchema, channelsSchema, deliveryViewSchema, customerDetailsSchema, customerRowSchema, estimateSchema, inspectionSchema, loyaltyCardSchema, notificationSchema, passportSchema, shopSettingsSchema, staffAccessSchema, staffSchema, warrantyViewSchema,
 } from '../domain/shop';
 import { appointmentSchema, appointmentViewSchema, bookingDaySchema, intakeSchema, repairStateSchema, serviceCardSchema, serviceCardViewSchema } from '../domain/workshop';
 import type { BikeService } from '../backend/bikeService';
@@ -66,5 +66,7 @@ export const ROUTES = {
   listCustomers: { method: 'GET', path: '/customers', response: z.array(customerRowSchema), run: (s, u) => s.listCustomers(u) },
   createBicycle: { method: 'POST', path: '/bicycles', response: accessSchema, run: (s, u, _p, b) => s.createBicycle(u, b) },
   issueAccess: { method: 'POST', path: '/access', response: accessSchema, run: (s, u, _p, b) => s.issueAccess(u, b) },
+  listStaff: { method: 'GET', path: '/staff', response: z.array(staffSchema), run: (s, u) => s.listStaff(u) },
+  saveStaff: { method: 'POST', path: '/staff', response: staffAccessSchema, run: (s, u, _p, b) => s.saveStaff(u, b) },
 } satisfies Record<string, Route>;
 export type RouteName = keyof typeof ROUTES;

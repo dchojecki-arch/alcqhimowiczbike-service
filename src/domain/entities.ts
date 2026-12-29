@@ -28,7 +28,8 @@ export const sessionSchema = z.object({ user: userSchema, permissions: z.array(p
 export type Session = z.infer<typeof sessionSchema>;
 
 /** Kontakt jest dobrowolny. Bez niego klient dostaje powiadomienia tylko w aplikacji. */
-export const customerSchema = z.object({ id, name: z.string(), phone: z.string().nullable(), email: z.string().nullable() });
+/** `number` jest loginem klienta. */
+export const customerSchema = z.object({ id, number: z.string(), name: z.string(), phone: z.string().nullable(), email: z.string().nullable() });
 export type Customer = z.infer<typeof customerSchema>;
 
 export const BICYCLE_TYPES = ['road-bike', 'gravel-bike', 'mountain-bike', 'full-suspension-bike', 'trekking-bike', 'city-bike', 'ebike'] as const;

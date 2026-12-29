@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useQuery } from '../../data/query';
 import { WEEKDAYS } from '../../domain/workshop';
-import { CHANNEL_LABELS, CHANNELS, type ShopSettings } from '../../domain/shop';
+import { CHANNEL_LABELS, CHANNELS, type ShopSettings, type StaffAccess } from '../../domain/shop';
 import { formatDate, parseMoney } from '../../ui/format';
 import { Icon } from '../../ui/Icon';
-import { Field, QueryView } from '../../ui/primitives';
+import { EmptyNote, Field, QueryView } from '../../ui/primitives';
 import { useApp, useSave } from '../context';
 
 export function ShopPage() {
@@ -15,11 +15,40 @@ export function ShopPage() {
     <div className="page"><div className="page-inner narrow">
       <header className="page-head"><div><h2>Ustawienia serwisu</h2><p className="muted">Dane firmy, marki i usługi widać na ekranie przed logowaniem.</p></div></header>
       <QueryView query={settings} lines={8}>{(s) => <SettingsForm initial={s} />}</QueryView>
-      <section className="card glass"><h3>Kanały powiadomień</h3>
+      <StaffAccounts />
+      {/* Bez podłączonego dostawcy SMS i e-mail nie ma tu czego ustawiać. */}
+      {channels.data && CHANNELS.some((k) => channels.data![k]) && <section className="card glass"><h3>Kanały powiadomień</h3>
         <QueryView query={channels} lines={2}>{(c) => <dl className="facts"><div><dt>W aplikacji</dt><dd>Działa</dd></div>{CHANNELS.map((k) => <div key={k}><dt>{CHANNEL_LABELS[k]}</dt><dd>{c[k] ? 'Podłączony' : 'Niepodłączony. Wiadomości nie wychodzą.'}</dd></div>)}</dl>}</QueryView>
         <p className="hint">Dostawcę SMS i e-mail podłącza się na serwerze aplikacji. Do klienta wychodzą: kosztorys do decyzji, umówiony, zmieniony lub odwołany termin, przypomnienie dzień przed wizytą, rower gotowy do odbioru, przypomnienie o przeglądzie i wiadomość od serwisu.</p>
-      </section>
+      </section>}
     </div></div>
+  );
+}
+
+/** Każdy serwisant ma własne konto, więc historia pokazuje, kto co zrobił. */
+function StaffAccounts() {
+  const { repository, version, notify } = useApp();
+  const staff = useQuery('staff', () => repository.listStaff(), version);
+  const { busy, errors, save } = useSave();
+  const [f, setF] = useState({ name: '', login: '' });
+  const [access, setAccess] = useState<StaffAccess | null>(null);
+  const [reset, setReset] = useState<string | null>(null);
+  const copy = async (a: StaffAccess) => { try { await navigator.clipboard.writeText(`Login: ${a.login}\nHasło: ${a.password}`); notify('Skopiowano dane do logowania.'); } catch { notify('Nie udało się skopiować. Przepisz dane ręcznie.', 'error'); } };
+  const send = async (id: string | null, name: string, login: string) => { const a = await save(() => repository.saveStaff({ id, name, login }), id ? 'Nowe hasło jest gotowe.' : 'Konto serwisanta założone.'); if (a) { setAccess(a); setReset(null); if (!id) setF({ name: '', login: '' }); } };
+  return (
+    <section className="card glass form" aria-labelledby="staff-title"><h3 id="staff-title">Konta serwisantów</h3>
+      <QueryView query={staff} lines={2}>{(rows) => rows.length ? <ul className="recent staff">{rows.map((s) => <li key={s.id}><span>{s.name} <small>{s.login}</small></span>
+        {reset === s.id ? <span className="row wrap"><button type="button" className="button button-primary" disabled={busy} onClick={() => void send(s.id, s.name, s.login)}>Ustaw nowe hasło</button><button type="button" className="button" onClick={() => setReset(null)}>Anuluj</button></span> : <button type="button" className="button" aria-label={`Nowe hasło, ${s.name}`} onClick={() => setReset(s.id)}><Icon name="key" />Nowe hasło</button>}</li>)}</ul> : <EmptyNote title="Nie ma jeszcze kont z hasłem" />}</QueryView>
+      {access && <div className="note" role="status"><p className="note-title">Dane do logowania: {access.name}</p><dl className="access"><div><dt>Login</dt><dd>{access.login}</dd></div><div><dt>Hasło</dt><dd data-testid="staff-password">{access.password}</dd></div></dl><p className="hint">Zapisz hasło teraz. Nie da się go później odczytać, można tylko ustawić nowe.</p><div className="row wrap"><button type="button" className="button button-primary" onClick={() => void copy(access)}>Kopiuj dane</button><button type="button" className="button" onClick={() => setAccess(null)}>Gotowe</button></div></div>}
+      <form className="form" noValidate aria-label="Nowe konto serwisanta" onSubmit={(e) => { e.preventDefault(); void send(null, f.name, f.login); }}>
+        <div className="grid-2">
+          <Field label="Imię i nazwisko serwisanta" error={errors.name}>{(p) => <input {...p} autoComplete="off" value={f.name} onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))} />}</Field>
+          <Field label="Login" error={errors.login} hint="Na przykład marek.">{(p) => <input {...p} autoComplete="off" autoCapitalize="none" spellCheck={false} value={f.login} onChange={(e) => setF((x) => ({ ...x, login: e.target.value }))} />}</Field>
+        </div>
+        {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
+        <button type="submit" className="button" disabled={busy}><Icon name="plus" />Dodaj konto serwisanta</button>
+      </form>
+    </section>
   );
 }
 
