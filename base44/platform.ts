@@ -45,6 +45,8 @@ createServer((req, res) => void (async () => {
   if (url.pathname === '/__stan') { person = url.searchParams.get('osoba') ?? person; return send(res, { calls: calls() }); }
   // Strona logowania platformy: od razu wraca z tokenem wybranej osoby.
   if (url.pathname === '/login') { const back = new URL(url.searchParams.get('from_url') ?? '/', self); back.searchParams.set('access_token', person); res.writeHead(302, { location: back.href }); return res.end(); }
+  // Podgląd Base44 odrzuca zapisy na adresy API aplikacji.
+  if (url.pathname.startsWith('/api/') && req.method !== 'GET') { res.writeHead(405); return res.end('Method Not Allowed'); }
   const headers = { ...req.headers, 'base44-app-id': '6b3401a0a11ff5148ef614cd', 'base44-api-url': self, 'base44-service-authorization': 'Bearer service' };
   const up = httpRequest(new URL(req.url!, app), { method: req.method, headers }, (r) => { res.writeHead(r.statusCode!, r.headers); r.pipe(res); });
   up.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); });

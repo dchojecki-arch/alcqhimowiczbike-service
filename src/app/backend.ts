@@ -11,10 +11,10 @@ export interface AppBackend {
   demo?: Record<'client' | 'technician', { login: string; password: string }>;
 }
 
-export function httpBackend(baseUrl: string): AppBackend {
-  const repository = createHttpRepository(baseUrl);
+export function httpBackend(baseUrl: string, fetchImpl?: typeof fetch): AppBackend {
+  const repository = createHttpRepository(baseUrl, fetchImpl);
   return {
-    account: createHttpAccount(baseUrl),
+    account: createHttpAccount(baseUrl, fetchImpl),
     async connect() {
       try { await repository.getSession(); return repository; }
       catch (e) { if (e instanceof ServiceError && e.code === 'UNAUTHENTICATED') return null; throw e; }

@@ -70,7 +70,7 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
   await expect(page.locator('#bike')).toContainText('Anna Nowak');
   await expect(page.locator('#bike')).not.toContainText('Ewa Pierwsza');
   const sent: string[] = [];
-  page.on('request', (r) => { if (r.url().includes(API)) sent.push(r.url()); });
+  page.on('request', (r) => { if (r.url().includes(API) || r.url().includes('_serverFn')) sent.push(r.url()); });
   const demo = await addCustomer(page, 'Zmyślona Osoba', 'Demo');
   await expect(page.getByRole('button', { name: 'Konto' })).toBeInViewport({ ratio: 1 });
   await shot('3-demo');
@@ -104,4 +104,20 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
   await shot('5-klient');
   expect((await context.request.get(await img.evaluate((i: HTMLImageElement) => i.src), { headers: { cookie: '' } })).status()).toBe(401);
   expect(errors).toEqual([]);
+});
+
+test('podgląd, który blokuje ciasteczka: właściciel wchodzi, pracuje i wychodzi', async ({ page, request }, info) => {
+  test.skip(info.project.name.endsWith('telefon'), 'Wystarczy jedna przeglądarka.');
+  // Zapytanie idzie poza przeglądarką, bez ciasteczek w obie strony.
+  await page.route('**/_serverFn/**', async (route) => {
+    const q = route.request(), { cookie: _, ...headers } = q.headers();
+    const r = await fetch(q.url(), { method: 'POST', headers, body: q.postData() });
+    await route.fulfill({ status: r.status, headers: { 'content-type': r.headers.get('content-type')!, 'x-tss-serialized': r.headers.get('x-tss-serialized') ?? '' }, body: await r.text() });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Wejście właściciela serwisu' }).click();
+  await addCustomer(page, 'Bez Ciasteczek', 'Test');
+  expect(await page.context().cookies()).toEqual([]);
+  await signOut(page);
+  expect((await request.post(`${API}/auth/owner`, { data: {} })).status()).toBe(405);
 });

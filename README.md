@@ -34,7 +34,7 @@ Dane demonstracyjne: klient `KL-100001` / `demo-klient-2026`, serwisant `serwis`
 
 ## Wersja w Base44
 
-Folder `base44` przenosi tę samą aplikację do projektu Base44 „Alchimowicz BIKE”. Dane leżą w encjach Base44, zdjęcia w prywatnych plikach, a serwer to trasa `/api/public-routes/serwis`.
+Folder `base44` przenosi tę samą aplikację do projektu Base44 „Alchimowicz BIKE”. Dane leżą w encjach Base44, zdjęcia w prywatnych plikach, a serwer to funkcja `src/lib/server-fns.js`. Podgląd Base44 odrzuca zapisy na adresy API (błąd 405), więc trasa `/api/public-routes/serwis` oddaje już tylko zdjęcia.
 
 ```bash
 npx tsx base44/build.ts <katalog projektu Base44>   # składa kod JavaScript, encje i pliki publiczne

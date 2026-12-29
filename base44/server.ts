@@ -72,3 +72,22 @@ export async function handleRequest(request: Request, platform: Platform): Promi
   }
   return handle(request);
 }
+
+export interface Call { method: 'GET' | 'POST'; path: string; body?: string; session?: string; handOver?: boolean }
+export interface CallResult { status: number; body: string; cookie: string | null; session?: string }
+
+/**
+ * Wywołanie z aplikacji przez funkcję serwerową Base44. Podgląd Base44 nie przepuszcza zapisów na adresy API, a funkcje serwerowe tak.
+ * Z prawdziwego żądania bierzemy tylko to, czego potrzebuje nasze logowanie i ochrona przed obcą stroną.
+ */
+export async function handleCall(incoming: Request, call: Call, platform: Platform): Promise<CallResult> {
+  const headers = new Headers();
+  for (const name of ['content-type', 'sec-fetch-site']) { const v = incoming.headers.get(name); if (v) headers.set(name, v); }
+  const cookie = call.session ? `bike_session=${call.session}` : /(?:^|;\s*)(bike_session=[0-9a-f]{64})(?:;|$)/.exec(incoming.headers.get('cookie') ?? '')?.[1];
+  if (cookie) headers.set('cookie', cookie);
+  const request = new Request(new URL(API_BASE + call.path, incoming.url), { method: call.method, headers, ...(call.method === 'POST' ? { body: call.body ?? '{}' } : {}) });
+  const response = await handleRequest(request, platform), set = response.headers.get('set-cookie');
+  // Token sesji trafia do kodu strony tylko na jej prośbę, przy samym logowaniu i gdy przeglądarka blokuje ciasteczka.
+  const session = call.handOver ? /^bike_session=([0-9a-f]{64});/.exec(set ?? '')?.[1] : undefined;
+  return { status: response.status, body: await response.text(), cookie: session ? null : set, ...(session ? { session } : {}) };
+}
