@@ -13,7 +13,7 @@ export interface Tables {
 export type TableName = keyof Tables;
 
 /** Tabele, w których wierszy nie wolno zmieniać ani usuwać. */
-const APPEND_ONLY: ReadonlySet<TableName> = new Set(['history', 'audit', 'loyaltyEvents']);
+export const APPEND_ONLY: ReadonlySet<TableName> = new Set(['history', 'audit', 'loyaltyEvents']);
 
 /**
  * Port do bazy danych. Backend zna tylko ten interfejs, więc bazę (Postgres, Supabase, Base44)
@@ -26,7 +26,8 @@ export interface Store {
   update<T extends TableName>(table: T, id: string, patch: Partial<Tables[T]>): Promise<void>;
   /** Usuwa część roweru, który nie ma jeszcze historii. Innych danych nie usuwamy. */
   removeComponent(id: string): Promise<void>;
-  transaction<R>(work: (tx: Store) => Promise<R>): Promise<R>;
+  /** `scope: 'login'` oznacza zapis, który dotyka tylko licznika prób logowania i nie musi czekać na pracę serwisu. */
+  transaction<R>(work: (tx: Store) => Promise<R>, scope?: 'login'): Promise<R>;
 }
 
 export type Snapshot = { [T in TableName]: Tables[T][] };

@@ -5,5 +5,5 @@
     "noUncheckedIndexedAccess": true, "skipLibCheck": true, "esModuleInterop": true, "resolveJsonModule": true, "isolatedModules": true,
     "noEmit": true, "types": ["vite/client", "node"], "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "server", "scripts", "e2e", "*.config.ts"]
+  "include": ["src", "server", "scripts", "base44", "e2e", "*.config.ts"]
 }

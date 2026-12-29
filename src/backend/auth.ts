@@ -36,7 +36,7 @@ export function createAuth({ store, now = () => new Date(), iterations }: { stor
       const expired = now().getTime() - Date.parse(row.lastAt) > LOCK_MS;
       if (!expired && row.failures >= MAX_FAILURES) throw new ServiceError('RATE_LIMITED', 'Za dużo nieudanych prób. Spróbuj ponownie za 15 minut albo poproś serwis o nowe hasło.');
       await tx.update('loginAttempts', id, { failures: expired ? 1 : row.failures + 1, lastAt });
-    });
+    }, 'login');
     return () => store.update('loginAttempts', id, { failures: 0 });
   }
 

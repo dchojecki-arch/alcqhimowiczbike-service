@@ -9,5 +9,5 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) }, dedupe: ['three', 'react'] },
   server: { port: 5173, proxy: { '/api': 'http://localhost:8787' } },
   build: { target: 'es2022', chunkSizeWarningLimit: 1200 },
-  test: { include: ['src/**/*.test.ts', 'server/**/*.test.ts'], environment: 'node' },
+  test: { include: ['src/**/*.test.ts', 'server/**/*.test.ts', 'base44/**/*.test.ts'], environment: 'node' },
 });

@@ -3,7 +3,8 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BikeService } from '../src/backend/bikeService';
 import type { Store } from '../src/backend/store';
 import { buildDemoSnapshot } from '../src/data/demo';
-import { CLIENT, entry, memoryStore, PNG, serviceOn, TECH } from '../src/test/fixtures';
+import { fakeBase44 } from '../base44/fake';
+import { CLIENT, entry, memoryStore, NOW, PNG, serviceOn, TECH } from '../src/test/fixtures';
 import { migrationSql, pgliteClient } from './clients';
 import { importSnapshot, PostgresStore } from './postgresStore';
 
@@ -15,11 +16,12 @@ beforeAll(async () => {
   template = await db.dumpDataDir('none');
   await db.close();
 }, 60_000);
+const base44 = async () => (await fakeBase44(await buildDemoSnapshot([], NOW))).store;
 const openDb = () => PGlite.create({ loadDataDir: template });
 const postgres = async () => new PostgresStore(pgliteClient(await openDb()));
 
-// Te same reguły muszą działać na pamięci przeglądarki i na Postgresie.
-describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Postgres', postgres]])('usługa serwisowa: %s', (_name, open) => {
+// Te same reguły muszą działać na pamięci przeglądarki, Postgresie i Base44.
+describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Postgres', postgres], ['Base44', base44]])('usługa serwisowa: %s', (_name, open) => {
   let store: Store;
   let s: BikeService;
   beforeEach(async () => { store = await open(); s = serviceOn(store); }, 30_000);

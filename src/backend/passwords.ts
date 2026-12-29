@@ -1,16 +1,21 @@
 /** Hasła i numery. Web Crypto działa tak samo na serwerze i w przeglądarce. */
 const ITERATIONS = 600_000;
+/** Cloudflare Workers (Base44) odrzuca więcej iteracji w jednym wywołaniu, więc liczymy je w łańcuchu: wynik jest solą następnego ogniwa. */
+const PER_CALL = 100_000;
 const enc = new TextEncoder();
 const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b as ArrayBuffer)].map((x) => x.toString(16).padStart(2, '0')).join('');
 const unhex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (h) => parseInt(h, 16));
 
 async function derive(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number) {
   const key = await crypto.subtle.importKey('raw', enc.encode(password.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
-  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256));
+  let out = salt;
+  for (let left = iterations; left > 0; left -= PER_CALL)
+    out = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: out, iterations: Math.min(left, PER_CALL) }, key, 256));
+  return hex(out);
 }
 export async function hashPassword(password: string, iterations = ITERATIONS): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  return `pbkdf2$${iterations}$${hex(salt)}$${await derive(password, salt, iterations)}`;
+  return `pbkdf2c$${iterations}$${hex(salt)}$${await derive(password, salt, iterations)}`;
 }
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const [, iterations, salt, expected] = stored.split('$') as [string, string, string, string];
@@ -20,7 +25,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return diff === 0;
 }
 /** Dla nieznanego loginu liczymy taki sam skrót, żeby czas odpowiedzi nie zdradzał, czy konto istnieje. */
-export const UNKNOWN_ACCOUNT_HASH = `pbkdf2$${ITERATIONS}$${'00'.repeat(16)}$${'00'.repeat(32)}`;
+export const UNKNOWN_ACCOUNT_HASH = `pbkdf2c$${ITERATIONS}$${'00'.repeat(16)}$${'00'.repeat(32)}`;
 
 export const sha256 = async (s: string) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
 export const newToken = () => hex(crypto.getRandomValues(new Uint8Array(32)));
