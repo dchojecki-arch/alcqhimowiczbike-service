@@ -28,12 +28,22 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
     })));
     return rows.map((r) => ({ ...r, ...owners.get(r.bicycleId)! }));
   }
+  async function withPerson(rows: Appointment[]): Promise<AppointmentView[]> {
+    const known = new Map((await withOwner(rows.flatMap((a) => (a.bicycleId ? [{ id: a.id, bicycleId: a.bicycleId }] : [])))).map((x) => [x.id, x]));
+    return rows.map((a) => {
+      const k = known.get(a.id), g = a.guest;
+      return k ? { ...a, bikeLabel: k.bikeLabel, customerName: k.customerName, customerPhone: k.customerPhone } : { ...a, bikeLabel: g?.bike || 'Rower bez opisu', customerName: g?.name ?? '', customerPhone: g?.phone ?? null };
+    });
+  }
   const ownBikes = async (user: User) => new Set((await store.find('bicycles', { customerId: user.customerId! })).map((b) => b.id));
 
   async function appointmentFor(user: User, id: string, db: Store) {
     const a = await db.get('appointments', id);
     if (!a) throw new ServiceError('NOT_FOUND', 'Nie znaleziono wizyty.');
-    return { a, bike: await bicycleFor(user, a.bicycleId, db) };
+    if (a.bicycleId) return { a, bike: await bicycleFor(user, a.bicycleId, db) };
+    // Zapis osoby bez konta widzi tylko serwis.
+    if (user.role === 'client') throw new ServiceError('NOT_FOUND', 'Nie znaleziono wizyty.');
+    return { a, bike: null };
   }
   async function cardFor(user: User, id: string, db: Store) {
     const c = await db.get('serviceCards', id);
@@ -78,8 +88,8 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
       requirePermission(user, 'bike:read');
       const { from, to } = parse(periodInput, raw);
       const own = user.role === 'client' ? await ownBikes(user) : null;
-      const rows = (await store.find('appointments', {})).filter((a) => a.day >= from && a.day <= to && (!own || own.has(a.bicycleId)));
-      return withOwner(rows.sort((a, b) => `${a.day}${a.hour}`.localeCompare(`${b.day}${b.hour}`)));
+      const rows = (await store.find('appointments', {})).filter((a) => a.day >= from && a.day <= to && (!own || (a.bicycleId !== null && own.has(a.bicycleId))));
+      return withPerson(rows.sort((a, b) => `${a.day}${a.hour}`.localeCompare(`${b.day}${b.hour}`)));
     },
     /** Klient wysyła prośbę o termin. Serwisant zapisuje od razu, także poza limitem i godzinami przyjęć. */
     async saveAppointment(user: User, raw: unknown): Promise<Appointment> {
@@ -87,7 +97,8 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
       requirePermission(user, manages ? 'workshop:manage' : 'booking:request');
       const { id, ...input } = parse(saveAppointmentInput, raw);
       return store.transaction(async (tx) => {
-        const bike = await bicycleFor(user, input.bicycleId, tx);
+        if (input.guest && !manages) throw new ServiceError('FORBIDDEN', 'Osobę bez konta może zapisać tylko serwis.');
+        const bike = input.bicycleId ? await bicycleFor(user, input.bicycleId, tx) : null;
         if (input.day < today()) throw invalid('day', 'Ta data już minęła');
         if (id) {
           if (!manages) throw new ServiceError('FORBIDDEN', 'Aby zmienić termin, odwołaj wizytę i zapisz się ponownie.');
@@ -97,11 +108,11 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
           const next: Appointment = { ...a, ...input, status: 'CONFIRMED' };
           await tx.update('appointments', id, { ...input, status: 'CONFIRMED' });
           const moved = a.day !== next.day || a.hour !== next.hour;
-          if (moved || a.status === 'REQUESTED') await notify(tx, client(bike, moved ? 'Nowy termin serwisu' : 'Termin serwisu potwierdzony', `${next.service}, ${label(bike)}. Zapraszamy ${at(next)}.`), { outside: true });
+          if (bike && (moved || a.status === 'REQUESTED')) await notify(tx, client(bike, moved ? 'Nowy termin serwisu' : 'Termin serwisu potwierdzony', `${next.service}, ${label(bike)}. Zapraszamy ${at(next)}.`), { outside: true });
           await audit(tx, user, 'appointment.update', 'appointments', id, `${a.day} ${a.hour} -> ${next.day} ${next.hour}, ${next.service}`);
           return next;
         }
-        if (!manages) {
+        if (!manages && bike) {
           const { booking } = await readSettings(tx);
           if (!booking.enabled) throw new ServiceError('INVALID', 'Zapisy przez aplikację są wyłączone. Zadzwoń do serwisu.');
           if ((await tx.find('appointments', { bicycleId: bike.id })).some((a) => isUpcoming(a, today()))) throw new ServiceError('CONFLICT', 'Ten rower ma już umówioną wizytę. Odwołaj ją, żeby wybrać inny termin.');
@@ -115,7 +126,8 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
         }
         const a: Appointment = { id: newId(), ...input, status: manages ? 'CONFIRMED' : 'REQUESTED', reason: null, createdById: user.id, createdAt: stamp() };
         await tx.insert('appointments', a);
-        if (manages) await notify(tx, client(bike, 'Umówiliśmy serwis', `${a.service}, ${label(bike)}. Zapraszamy ${at(a)}.`), { outside: true });
+        if (!bike) { /* Osoba bez konta nie dostaje powiadomień. */ }
+        else if (manages) await notify(tx, client(bike, 'Umówiliśmy serwis', `${a.service}, ${label(bike)}. Zapraszamy ${at(a)}.`), { outside: true });
         else await notify(tx, staff(bike, 'Klient prosi o termin', `${a.service}, ${label(bike)}, ${at(a)}.${a.note ? ` Uwaga: ${a.note}` : ''}`));
         await audit(tx, user, 'appointment.create', 'appointments', a.id, `${a.day} ${a.hour}, ${a.service}`);
         return a;
@@ -129,8 +141,9 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
         if (a.status !== 'REQUESTED' && a.status !== 'CONFIRMED') throw new ServiceError('CONFLICT', 'Tej wizyty nie można już odwołać.');
         const patch = { status: 'CANCELLED' as const, reason: reason || null };
         await tx.update('appointments', id, patch);
-        const body = `${a.service}, ${label(bike)}, ${at(a)}.${reason ? ` Powód: ${reason}` : ''}`;
-        if (user.role === 'client') await notify(tx, staff(bike, 'Klient odwołał wizytę', body));
+        const body = bike ? `${a.service}, ${label(bike)}, ${at(a)}.${reason ? ` Powód: ${reason}` : ''}` : '';
+        if (!bike) { /* Osoba bez konta nie dostaje powiadomień. */ }
+        else if (user.role === 'client') await notify(tx, staff(bike, 'Klient odwołał wizytę', body));
         // Porządkowanie dawnych wizyt nie powinno wysyłać klientowi SMS-a.
         else if (a.day >= today()) await notify(tx, client(bike, 'Serwis odwołał wizytę', body), { outside: true });
         await audit(tx, user, 'appointment.cancel', 'appointments', id, reason);
@@ -139,10 +152,10 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
     },
     /** Przypomnienie dzień przed wizytą. Stały identyfikator nie dopuszcza duplikatu. */
     async remindVisits(): Promise<void> {
-      for (const a of await store.find('appointments', { day: addDays(today(), 1), status: 'CONFIRMED' })) await store.transaction(async (tx) => {
+      for (const a of await store.find('appointments', { day: addDays(today(), 1), status: 'CONFIRMED' })) if (a.bicycleId) await store.transaction(async (tx) => {
         const id = `visit_${a.day}_${a.id}`.slice(0, 80);
         if (await tx.get('notifications', id)) return;
-        const bike = (await tx.get('bicycles', a.bicycleId))!;
+        const bike = (await tx.get('bicycles', a.bicycleId!))!;
         await notify(tx, client(bike, 'Jutro serwis roweru', `${a.service}, ${label(bike)}. Zapraszamy ${at(a)}.`), { id, outside: true });
       });
     },
@@ -194,8 +207,9 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
         if (input.mileage < bike.mileage) throw invalid('mileage', `Ostatni zapisany przebieg to ${bike.mileage} km`);
         if (appointmentId) {
           const { a } = await appointmentFor(user, appointmentId, tx);
-          if (a.bicycleId !== bike.id || (a.status !== 'REQUESTED' && a.status !== 'CONFIRMED')) throw new ServiceError('CONFLICT', 'Ta wizyta się zmieniła. Odśwież kalendarz.');
-          await tx.update('appointments', a.id, { status: 'ARRIVED' });
+          if ((a.bicycleId && a.bicycleId !== bike.id) || (a.status !== 'REQUESTED' && a.status !== 'CONFIRMED')) throw new ServiceError('CONFLICT', 'Ta wizyta się zmieniła. Odśwież kalendarz.');
+          // Szybki zapis dostaje rower z bazy dopiero przy przyjęciu.
+          await tx.update('appointments', a.id, { status: 'ARRIVED', bicycleId: bike.id, guest: null });
         }
         const prefix = `S/${today().slice(0, 4)}/`;
         const last = Math.max(0, ...(await tx.find('serviceCards', {})).filter((c) => c.number.startsWith(prefix)).map((c) => Number(c.number.slice(prefix.length))));

@@ -73,7 +73,7 @@ function Entry({ backend, demoSwitch }: { backend: AppBackend; demoSwitch?: Demo
 
 /** Serwis bez żadnego roweru: serwisant może dodać pierwszego klienta i ustawić dane firmy. */
 const NO_BIKE: BicycleOverview = { bicycle: { id: '', customerId: '', number: '', brand: '', model: '', type: 'city-bike', serialNumber: null, frameNumber: null, year: null, mileage: 0, model3DId: null }, customerName: '' };
-const WITHOUT_BIKE: readonly View[] = ['clients', 'shop'];
+const WITHOUT_BIKE: readonly View[] = ['calendar', 'clients', 'shop'];
 
 const viewFromHash = (): View => (Object.keys(VIEWS) as View[]).find((v) => `#${VIEWS[v]}` === location.hash) ?? 'bike';
 

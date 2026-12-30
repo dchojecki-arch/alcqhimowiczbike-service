@@ -66,6 +66,7 @@ test('serwisant zapisuje klienta z planu tygodnia, zmienia termin i odwołuje wi
   const form = page.getByRole('dialog', { name: 'Zapis na serwis' });
   await expect(form.getByLabel('Dzień')).toHaveValue('2026-12-31');
   await expect(form).toContainText('Zapisane rowery: 0 z 6.');
+  await form.getByRole('button', { name: 'Klient z bazy' }).click();
   await form.getByLabel('Szukaj klienta lub roweru').fill('trail');
   await form.getByLabel('Rower', { exact: true }).selectOption('bic_mtb');
   await form.getByLabel('Usługa').selectOption('Bikefitting');
@@ -86,6 +87,43 @@ test('serwisant zapisuje klienta z planu tygodnia, zmienia termin i odwołuje wi
   await as(page, 'Klient');
   await page.getByRole('button', { name: /Powiadomienia, nowe/ }).click();
   await expect(page.getByRole('dialog')).toContainText('Choroba serwisanta');
+});
+
+test('szybki zapis przez telefon bez konta, a przy przyjęciu nowy klient', async ({ page }) => {
+  await open(page, `${technician}#kalendarz`, false);
+  await page.getByRole('button', { name: 'Zapisz klienta, czwartek, 31 grudnia' }).click();
+  const form = page.getByRole('dialog', { name: 'Zapis na serwis' });
+  await form.getByRole('button', { name: 'Zapisz wizytę' }).click();
+  await expect(form.getByText('Podaj imię lub nazwisko')).toBeVisible();
+  await form.getByLabel('Imię lub nazwisko').fill('Pani Zofia');
+  await form.getByLabel(/^Telefon/).fill('601 202 303');
+  await form.getByLabel(/^Rower/).fill('Giant, niebieski');
+  await form.getByLabel('Usługa').selectOption('Mały serwis');
+  await form.getByLabel('Godzina').fill('12:00');
+  await form.getByRole('button', { name: 'Zapisz wizytę' }).click();
+  await expect(page.getByText('Wizyta zapisana w kalendarzu.')).toBeVisible();
+  const thursday = page.getByRole('listitem', { name: 'czwartek, 31 grudnia', exact: true });
+  await thursday.getByRole('button', { name: /Pani Zofia/ }).click();
+  const visit = page.getByRole('dialog', { name: 'Wizyta' });
+  await expect(visit.getByRole('link', { name: '+48601202303' })).toBeVisible();
+  await expect(visit).toContainText('bez konta');
+  await expect(visit.getByRole('button', { name: 'Klient', exact: true })).toHaveCount(0);
+  await visit.getByRole('button', { name: 'Zmień termin' }).click();
+  const move = page.getByRole('dialog', { name: 'Zmiana terminu' });
+  await expect(move.getByLabel('Imię lub nazwisko')).toHaveValue('Pani Zofia');
+  await move.getByLabel('Godzina').fill('13:00');
+  await move.getByRole('button', { name: 'Zapisz termin' }).click();
+  await thursday.getByRole('button', { name: /13:00.*Pani Zofia/ }).click();
+  await visit.getByRole('button', { name: 'Przyjmij rower' }).click();
+  await page.getByRole('button', { name: 'Dodaj klienta i rower' }).click();
+  const bike = page.getByRole('form', { name: 'Nowy rower' });
+  await expect(bike.getByLabel('Imię i nazwisko')).toHaveValue('Pani Zofia');
+  await bike.getByLabel('Marka').fill('Giant');
+  await bike.getByLabel('Model', { exact: true }).fill('Escape');
+  await bike.getByRole('button', { name: 'Dodaj klienta i wydaj hasło' }).click();
+  await page.getByRole('dialog', { name: 'Dane do logowania' }).getByRole('button', { name: 'Gotowe' }).click();
+  await page.getByRole('form', { name: 'Karta serwisowa' }).getByRole('button', { name: 'Przyjmij i utwórz kartę' }).click();
+  await expect(page.getByRole('article', { name: 'Karta S/2026/0004' })).toContainText('Giant Escape');
 });
 
 test('klienci: wyszukiwanie, edycja danych i roweru, skróty do pracy', async ({ page }) => {

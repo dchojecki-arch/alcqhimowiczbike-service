@@ -75,7 +75,9 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
     const all = { from: '2026-12-01', to: '2027-01-31' };
     expect(await s.listAppointments(CLIENT, all)).toEqual([]);
     const own = await s.listAppointments(PIOTR, all);
-    expect(own.length).toBe((await s.listAppointments(TECH, all)).length);
+    const staff = await s.listAppointments(TECH, all);
+    expect(own.length).toBe(staff.filter((a) => a.bicycleId).length);
+    expect(staff.filter((a) => a.guest)).toHaveLength(1);
     await expect(s.cancelAppointment(CLIENT, { id: own[0]!.id, reason: '' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await expect(s.saveAppointment(PIOTR, visit)).rejects.toMatchObject({ code: 'NOT_FOUND' });
     const c = await s.receiveBicycle(TECH, card);
@@ -112,6 +114,35 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
     expect((await store.get('orders', c.serviceOrderId))!.status).toBe('CLOSED');
     await expect(s.setCardTask(TECH, { cardId: c.id, taskId: edited.tasks[1]!.id, done: true })).rejects.toMatchObject({ code: 'CONFLICT' });
     expect((await s.receiveBicycle(TECH, card)).number).toBe('S/2026/0005');
+  });
+
+  it('serwis zapisuje osobę bez konta, a klient jej nie widzi', async () => {
+    const quick = { ...visit, bicycleId: null, guest: { name: 'Pan Marek', phone: '600 100 200', bike: 'Kross Level' } };
+    await expect(s.saveAppointment(CLIENT, quick)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(s.saveAppointment(TECH, { ...quick, guest: { ...quick.guest, name: '' } })).rejects.toMatchObject({ code: 'INVALID', fields: { 'guest.name': expect.any(String) } });
+    await expect(s.saveAppointment(TECH, { ...quick, guest: null })).rejects.toMatchObject({ code: 'INVALID' });
+    await expect(s.saveAppointment(TECH, { ...quick, bicycleId: 'bic_mtb' })).rejects.toMatchObject({ code: 'INVALID' });
+    const free = async () => (await s.listBookingDays(CLIENT)).find((d) => d.day === visit.day)?.free ?? 0;
+    const before = await free();
+    const told = (await store.find('notifications', {})).length;
+    const a = await s.saveAppointment(TECH, quick);
+    expect(a).toMatchObject({ status: 'CONFIRMED', bicycleId: null, guest: { phone: '+48600100200' } });
+    expect(await free()).toBe(before - 1);
+    const seen = async (user: User) => (await s.listAppointments(user, { from: visit.day, to: '2026-12-31' })).find((x) => x.id === a.id);
+    expect(await seen(TECH)).toMatchObject({ bikeLabel: 'Kross Level', customerName: 'Pan Marek', customerPhone: '+48600100200' });
+    expect(await seen(CLIENT)).toBeUndefined();
+    await expect(s.cancelAppointment(CLIENT, { id: a.id, reason: '' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(s.saveAppointment(TECH, { ...visit, id: a.id })).rejects.toMatchObject({ code: 'INVALID' });
+    expect(await s.saveAppointment(TECH, { ...quick, id: a.id, hour: '11:00', guest: { name: 'Marek', phone: null, bike: '' } })).toMatchObject({ hour: '11:00', guest: { name: 'Marek' } });
+    expect((await store.find('notifications', {})).length).toBe(told);
+    await s.remindVisits();
+    expect((await store.find('notifications', {})).filter((n) => n.id.startsWith('visit_') && n.id.includes(a.id))).toEqual([]);
+    const other = await s.saveAppointment(TECH, quick);
+    expect(await s.cancelAppointment(TECH, { id: other.id, reason: 'Nie przyjedzie' })).toMatchObject({ status: 'CANCELLED' });
+    // Przy przyjęciu wizyta dostaje rower z bazy i od tej chwili należy do klienta.
+    await s.receiveBicycle(TECH, { ...card, appointmentId: a.id });
+    expect(await store.get('appointments', a.id)).toMatchObject({ status: 'ARRIVED', bicycleId: 'bic_mtb', guest: null });
+    expect(await seen(CLIENT)).toMatchObject({ customerName: 'Anna Nowak' });
   });
 
   it('przypomnienie o wizycie wychodzi raz, dzień przed terminem', async () => {

@@ -52,6 +52,22 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
   await expect(page.getByRole('heading', { name: 'Klienci i rowery' }).or(stage(page))).toBeVisible();
   await shot('2-klienci');
 
+  // Kalendarz działa, zanim powstanie pierwszy klient.
+  await nav(page).getByRole('button', { name: 'Kalendarz' }).click();
+  await page.getByRole('button', { name: 'Zapisz klienta', exact: true }).click();
+  const quick = page.getByRole('dialog', { name: 'Zapis na serwis' });
+  await quick.getByLabel('Imię lub nazwisko').fill(`Telefon ${tag}`);
+  await quick.getByLabel('Usługa').selectOption({ index: 1 });
+  const today = new Date().toLocaleDateString('sv-SE');
+  await quick.getByLabel('Dzień').fill(today);
+  await quick.getByLabel('Godzina').fill('12:00');
+  await shot('2a-szybki-zapis');
+  await quick.getByRole('button', { name: 'Zapisz wizytę' }).click();
+  await expect(page.locator('.visit', { hasText: `Telefon ${tag}` })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.visit', { hasText: `Telefon ${tag}` })).toBeVisible();
+  await shot('2b-kalendarz');
+
   const anna = await addCustomer(page, `Ewa Pierwsza ${tag}`, 'Scarp'), piotr = await addCustomer(page, `Adam Drugi ${tag}`, 'Chicago');
   expect(anna.login).toMatch(/^KL-\d{6}$/);
 

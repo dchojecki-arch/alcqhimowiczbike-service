@@ -1,6 +1,6 @@
 /** Praca warsztatu: zapisy na serwis, kalendarz i karta serwisowa. */
 import { z } from 'zod';
-import { id, isoDate, mileage, timestamp } from './entities';
+import { id, isoDate, mileage, phone, timestamp } from './entities';
 
 /** Serwis działa w jednym miejscu, więc dzień i godzina zawsze oznaczają czas w Polsce. */
 export const SHOP_TIME_ZONE = 'Europe/Warsaw';
@@ -65,8 +65,12 @@ export function slotsFor(rules: BookingRules, day: string): string[] {
 export const APPOINTMENT_STATUSES = ['REQUESTED', 'CONFIRMED', 'ARRIVED', 'CANCELLED'] as const;
 export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
 export const APPOINTMENT_LABELS: Record<AppointmentStatus, string> = { REQUESTED: 'Czeka na potwierdzenie', CONFIRMED: 'Potwierdzona', ARRIVED: 'Rower przyjęty', CANCELLED: 'Odwołana' };
+/** Osoba zapisana na szybko, na przykład przez telefon. Nie ma konta ani roweru w bazie. */
+export const guestSchema = z.object({ name: z.string(), phone: z.string().nullable(), bike: z.string() });
+export type Guest = z.infer<typeof guestSchema>;
+/** Wizyta ma zawsze albo rower z bazy, albo dane osoby bez konta. */
 export const appointmentSchema = z.object({
-  id, bicycleId: id, service: z.string(), note: z.string(), day: isoDate, hour, status: z.enum(APPOINTMENT_STATUSES),
+  id, bicycleId: id.nullable(), guest: guestSchema.nullable(), service: z.string(), note: z.string(), day: isoDate, hour, status: z.enum(APPOINTMENT_STATUSES),
   /** Powód odwołania. */
   reason: z.string().nullable(), createdById: id, createdAt: timestamp,
 });
@@ -79,9 +83,11 @@ export const bookingDaySchema = z.object({ day: isoDate, hours: z.array(z.string
 export type BookingDay = z.infer<typeof bookingDaySchema>;
 
 export const saveAppointmentInput = z.object({
-  id: id.nullable(), bicycleId: id, service: z.string().trim().min(2, 'Wybierz usługę').max(80), note: z.string().trim().max(1000), day: isoDate, hour,
-});
-export type SaveAppointmentInput = z.infer<typeof saveAppointmentInput>;
+  id: id.nullable(), bicycleId: id.nullable(),
+  guest: z.object({ name: z.string().trim().min(2, 'Podaj imię lub nazwisko').max(120), phone, bike: z.string().trim().max(120) }).nullable().default(null),
+  service: z.string().trim().min(2, 'Wybierz usługę').max(80), note: z.string().trim().max(1000), day: isoDate, hour,
+}).refine((x) => (x.bicycleId === null) !== (x.guest === null), { path: ['bicycleId'], message: 'Wybierz rower albo wpisz osobę bez konta' });
+export type SaveAppointmentInput = z.input<typeof saveAppointmentInput>;
 export const cancelAppointmentInput = z.object({ id, reason: z.string().trim().max(300) });
 export type CancelAppointmentInput = z.infer<typeof cancelAppointmentInput>;
 export const periodInput = z.object({ from: isoDate, to: isoDate });

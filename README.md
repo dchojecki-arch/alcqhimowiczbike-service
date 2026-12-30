@@ -6,7 +6,7 @@ Aplikacja serwisu rowerowego. Klient loguje się numerem klienta i hasłem, a po
 | --- | --- | --- |
 | Przed logowaniem | marki, systemy e-bike, usługi, kontakt | to samo |
 | Rower | model 3D, historia części, zgłoszenie problemu | wpisy, korekty, edycja i dodawanie części |
-| Kalendarz | prosi o termin, odwołuje, widzi stan naprawy | plan tygodnia, przyjęcie roweru, karty serwisowe z listą zadań |
+| Kalendarz | prosi o termin, odwołuje, widzi stan naprawy | plan tygodnia, szybki zapis osoby bez konta, przyjęcie roweru, karty serwisowe z listą zadań |
 | Kosztorysy | akceptuje lub odrzuca | diagnoza, lista pozycji, wysyłka, zakończenie |
 | Paszport | gwarancja, przeglądy, PDF do sprzedaży | dodaje gwarancję i zapisuje przeglądy |
 | Pieczątki | karta lojalnościowa i nagrody | poprawia stan, wydaje nagrodę |

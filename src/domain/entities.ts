@@ -7,6 +7,8 @@ export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Podaj datę w fo
   const d = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }, 'Taka data nie istnieje');
+/** Dziewięć cyfr dostaje polski prefiks. */
+export const phone = z.string().trim().transform((s) => s.replace(/[\s()-]/g, '').replace(/^00/, '+').replace(/^(?=\d{9}$)/, '+48')).pipe(z.string().regex(/^\+\d{9,15}$/, 'Podaj numer, na przykład 600 100 200')).nullable();
 export const timestamp = z.string().datetime();
 export const mileage = z.number().int('Podaj pełne kilometry').min(0, 'Przebieg nie może być ujemny').max(1_000_000);
 /** Kwoty trzymamy w groszach, żeby uniknąć błędów zaokrągleń. */

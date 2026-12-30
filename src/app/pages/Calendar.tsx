@@ -56,7 +56,7 @@ function Planner() {
         </section>
       </>}
       </>}
-      {open?.kind === 'visit' && <Visit visit={open.visit} onClose={() => setOpen(null)} onMove={() => setOpen({ kind: 'book', visit: open.visit, day: open.visit.day, bicycleId: open.visit.bicycleId })} onReceive={() => startReceive(open.visit)} />}
+      {open?.kind === 'visit' && <Visit visit={open.visit} onClose={() => setOpen(null)} onMove={() => setOpen({ kind: 'book', visit: open.visit, day: open.visit.day, bicycleId: open.visit.bicycleId ?? '' })} onReceive={() => startReceive(open.visit)} />}
       {open?.kind === 'book' && <Booking {...open} onClose={(day) => { setOpen(null); if (day) setMonday(addDays(day, -weekday(day))); }} />}
     </div></div>
   );
@@ -75,7 +75,7 @@ function Day({ day, today, visits, pickups, closed, limit, onVisit, onAdd, onPic
 }
 
 /** Potwierdzenie to zapis tego samego terminu przez serwisanta. */
-const confirmInput = (a: AppointmentView) => ({ id: a.id, bicycleId: a.bicycleId, service: a.service, note: a.note, day: a.day, hour: a.hour });
+const confirmInput = (a: AppointmentView) => ({ id: a.id, bicycleId: a.bicycleId, guest: a.guest, service: a.service, note: a.note, day: a.day, hour: a.hour });
 
 function Request({ visit: a, onOpen }: { visit: AppointmentView; onOpen: () => void }) {
   const { repository } = useApp();
@@ -94,14 +94,14 @@ function Visit({ visit: a, onClose, onMove, onReceive }: { visit: AppointmentVie
   return (
     <Modal label="Wizyta" className="dialog" onClose={onClose}><div className="dialog-body stack">
       <div className="card-head"><div><h2>{a.bikeLabel}</h2><p className="muted">{formatLongDay(a.day)}, {a.hour}</p></div><span className="tag" data-tone={TONE[a.status]}>{APPOINTMENT_LABELS[a.status]}</span></div>
-      <dl className="facts"><div><dt>Klient</dt><dd>{a.customerName}</dd></div><div><dt>Telefon</dt><dd><Phone value={a.customerPhone} /></dd></div><div><dt>Usługa</dt><dd>{a.service}</dd></div>{a.note && <div><dt>Uwagi</dt><dd className="prewrap">{a.note}</dd></div>}</dl>
+      <dl className="facts"><div><dt>Klient</dt><dd>{a.customerName}{a.guest && <small className="muted"> (bez konta)</small>}</dd></div><div><dt>Telefon</dt><dd><Phone value={a.customerPhone} /></dd></div><div><dt>Usługa</dt><dd>{a.service}</dd></div>{a.note && <div><dt>Uwagi</dt><dd className="prewrap">{a.note}</dd></div>}</dl>
       {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
       {cancel ? <CancelForm visit={a} onBack={() => setCancel(false)} onDone={onClose} /> : <div className="row wrap">
         {a.status === 'REQUESTED' && !past && <button type="button" className="button button-primary" disabled={busy} onClick={() => void save(() => repository.saveAppointment(confirmInput(a)), 'Termin potwierdzony. Klient dostał powiadomienie.').then((r) => { if (r) onClose(); })}><Icon name="check" />Potwierdź</button>}
         {live && <button type="button" className={`button${a.status === 'CONFIRMED' ? ' button-primary' : ''}`} onClick={onReceive}><Icon name="wrench" />Przyjmij rower</button>}
         {live && <button type="button" className="button" onClick={onMove}><Icon name="edit" />Zmień termin</button>}
         {live && <button type="button" className="button" onClick={() => setCancel(true)}>Odwołaj</button>}
-        <button type="button" className="button" onClick={() => open('clients', { bicycleId: a.bicycleId })}><Icon name="user" />Klient</button>
+        {a.bicycleId && <button type="button" className="button" onClick={() => open('clients', { bicycleId: a.bicycleId! })}><Icon name="user" />Klient</button>}
         <button type="button" className="button" onClick={onClose}>Zamknij</button>
       </div>}
     </div></Modal>
@@ -114,7 +114,7 @@ function CancelForm({ visit: a, onBack, onDone }: { visit: AppointmentView; onBa
   const [reason, setReason] = useState('');
   return (
     <form className="form" noValidate aria-label="Odwołanie wizyty" onSubmit={(e) => { e.preventDefault(); void save(() => repository.cancelAppointment({ id: a.id, reason }), 'Wizyta odwołana.').then((r) => { if (r) onDone(); }); }}>
-      <Field label="Powód (niewymagany)" error={errors.reason} hint="Druga strona zobaczy go w powiadomieniu.">{(p) => <input {...p} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>
+      <Field label="Powód (niewymagany)" error={errors.reason} hint={a.guest ? 'Zobaczy go tylko serwis. Ta osoba nie dostaje powiadomień.' : 'Druga strona zobaczy go w powiadomieniu.'}>{(p) => <input {...p} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>
       {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
       <div className="row wrap"><button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Odwoływanie' : 'Odwołaj wizytę'}</button><button type="button" className="button" onClick={onBack}>Wróć</button></div>
     </form>
@@ -126,6 +126,9 @@ function Booking({ visit, day: firstDay, bicycleId: firstBike, onClose }: { visi
   const { busy, errors, save } = useSave();
   const settings = useQuery('settings', () => repository.getSettings());
   const [bicycleId, setBike] = useState(firstBike);
+  // Telefon od nowej osoby jest najczęstszy, więc formularz zaczyna się od szybkiego zapisu.
+  const [quick, setQuick] = useState(visit ? Boolean(visit.guest) : !firstBike);
+  const [guest, setGuest] = useState({ name: visit?.guest?.name ?? '', phone: visit?.guest?.phone ?? '', bike: visit?.guest?.bike ?? '' });
   const [service, setService] = useState(visit?.service ?? '');
   const [note, setNote] = useState(visit?.note ?? '');
   const [day, setDay] = useState(firstDay);
@@ -135,12 +138,19 @@ function Booking({ visit, day: firstDay, bicycleId: firstBike, onClose }: { visi
   const count = taken.data?.filter((a) => takesPlace(a) && a.id !== visit?.id).length;
   const closed = day && booking ? closedReason(booking, day) : null;
   const hint = !day || !booking || count === undefined ? undefined : closed ? `${closed}. Możesz mimo to zapisać klienta.` : `Zapisane rowery: ${count} z ${booking.dailyLimit}.${count >= booking.dailyLimit ? ' Limit dnia jest już pełny.' : ''}`;
+  const person = quick ? { bicycleId: null, guest: { ...guest, phone: guest.phone.trim() || null } } : { bicycleId, guest: null };
+  const done = quick ? (visit ? 'Termin zapisany.' : 'Wizyta zapisana w kalendarzu.') : visit ? 'Termin zapisany. Klient dostał powiadomienie.' : 'Klient zapisany i powiadomiony.';
+  const guestField = (k: keyof typeof guest, label: string, type = 'text') => <Field label={label} error={errors[`guest.${k}`]}>{(p) => <input {...p} type={type} autoComplete="off" value={guest[k]} onChange={(e) => setGuest((x) => ({ ...x, [k]: e.target.value }))} />}</Field>;
   const title = visit ? 'Zmiana terminu' : 'Zapis na serwis';
   return (
     <Modal label={title} className="dialog" onClose={() => onClose()}>
-      <form className="form dialog-body" noValidate onSubmit={(e) => { e.preventDefault(); void save(() => repository.saveAppointment({ id: visit?.id ?? null, bicycleId, service, note, day, hour }), visit ? 'Termin zapisany. Klient dostał powiadomienie.' : 'Klient zapisany i powiadomiony.').then((r) => { if (r) onClose(r.day); }); }}>
+      <form className="form dialog-body" noValidate onSubmit={(e) => { e.preventDefault(); void save(() => repository.saveAppointment({ id: visit?.id ?? null, ...person, service, note, day, hour }), done).then((r) => { if (r) onClose(r.day); }); }}>
         <h2>{title}</h2>
-        {visit ? <p>{visit.bikeLabel}, {visit.customerName}</p> : <BikeSelect value={bicycleId} onChange={setBike} error={errors.bicycleId && 'Wybierz rower'} />}
+        {!visit && <div className="segmented" role="group" aria-label="Kogo zapisujesz"><button type="button" aria-pressed={quick} onClick={() => setQuick(true)}>Bez konta</button><button type="button" aria-pressed={!quick} onClick={() => setQuick(false)}>Klient z bazy</button></div>}
+        {quick ? <>
+          <div className="grid-2">{guestField('name', 'Imię lub nazwisko')}{guestField('phone', 'Telefon (niewymagany)', 'tel')}</div>
+          {guestField('bike', 'Rower (niewymagany)')}
+        </> : visit ? <p>{visit.bikeLabel}, {visit.customerName}</p> : <BikeSelect value={bicycleId} onChange={setBike} error={errors.bicycleId && 'Wybierz rower'} />}
         <ServiceField value={service} onChange={setService} error={errors.service} services={settings.data?.info.services.map((s) => s.name) ?? []} />
         <div className="grid-2">
           <Field label="Dzień" error={errors.day && (day ? errors.day : 'Wybierz dzień')} hint={hint}>{(p) => <input {...p} type="date" min={localToday()} value={day} onChange={(e) => setDay(e.target.value)} />}</Field>
@@ -148,7 +158,7 @@ function Booking({ visit, day: firstDay, bicycleId: firstBike, onClose }: { visi
         </div>
         <Field label="Uwagi (niewymagane)" error={errors.note}>{(p) => <textarea {...p} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
         {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
-        <div className="row wrap"><button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Zapisywanie' : visit ? 'Zapisz termin' : 'Zapisz klienta'}</button><button type="button" className="button" onClick={() => onClose()}>Anuluj</button></div>
+        <div className="row wrap"><button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Zapisywanie' : visit ? 'Zapisz termin' : quick ? 'Zapisz wizytę' : 'Zapisz klienta'}</button><button type="button" className="button" onClick={() => onClose()}>Anuluj</button></div>
       </form>
     </Modal>
   );

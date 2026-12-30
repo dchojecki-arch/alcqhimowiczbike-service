@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, type QueryResult } from '../../data/query';
 import { getRegistryEntry } from '../../domain/registry';
+import type { Access } from '../../domain/shop';
 import { addDays, CARD_LABELS, TASK_SOURCES, type AppointmentView, type CardStatus, type CardTask, type Intake, type ServiceCardView, type TaskHint } from '../../domain/workshop';
 import { formatDate, formatKm, localToday } from '../../ui/format';
 import { Icon } from '../../ui/Icon';
 import { EmptyNote, Field, QueryView } from '../../ui/primitives';
 import { useApp, useSave } from '../context';
+import { AccessCard, BikeForm } from './Clients';
 
 export const Phone = ({ value }: { value: string | null }) => (value ? <a className="tel" href={`tel:${value}`}>{value}</a> : <span className="muted">Nie podano</span>);
 
@@ -61,14 +63,21 @@ function FactFields({ value: f, onChange, errors, minDate }: { value: Facts; onC
 export function ReceiveForm({ bicycleId: first, visit, onClose }: { bicycleId: string; visit: AppointmentView | null; onClose: (done: boolean) => void }) {
   const { repository } = useApp();
   const [bicycleId, setBike] = useState(first);
+  const [adding, setAdding] = useState(false);
+  const [access, setAccess] = useState<Access | null>(null);
   const intake = useQuery(bicycleId && `intake/${bicycleId}`, () => repository.getIntake(bicycleId));
   const ref = useRef<HTMLElement>(null);
   useEffect(() => { ref.current?.scrollIntoView({ block: 'nearest' }); ref.current?.querySelector('h3')?.focus(); }, []);
   return (
     <section ref={ref} className="card glass" aria-label="Przyjęcie roweru"><h3 tabIndex={-1}>Przyjęcie roweru na serwis</h3>
-      {visit ? <p>{visit.bikeLabel}, {visit.customerName}</p> : <BikeSelect value={bicycleId} onChange={setBike} />}
+      {visit && <p>{visit.bikeLabel}, {visit.customerName}</p>}
+      {visit?.guest && !bicycleId && <p className="hint">Karta serwisowa musi mieć rower w bazie. Wybierz go z listy albo dodaj klienta. Samą wizytę możesz zostawić w kalendarzu bez zakładania konta.</p>}
+      {(!visit || visit.guest) && !adding && <BikeSelect value={bicycleId} onChange={setBike} />}
+      {visit?.guest && !bicycleId && !adding && <button type="button" className="button button-primary" onClick={() => setAdding(true)}><Icon name="plus" />Dodaj klienta i rower</button>}
+      {adding && <BikeForm customerId="" name={visit?.guest?.name} phone={visit?.guest?.phone ?? ''} onClose={() => setAdding(false)} onAccess={(a) => { setAdding(false); setBike(a.bicycleId); setAccess(a); }} />}
+      {access && <AccessCard access={access} onClose={() => setAccess(null)} />}
       {bicycleId ? <QueryView query={intake}>{(d) => d.activeCard ? <EmptyNote title="Ten rower jest już w serwisie">Ma otwartą kartę {d.activeCard}. Znajdziesz ją w zakładce „W serwisie”.</EmptyNote> : <ReceiveFields key={bicycleId} bicycleId={bicycleId} visit={visit} intake={d} onClose={onClose} />}</QueryView> : null}
-      {(!bicycleId || intake.data?.activeCard) && <button type="button" className="button" onClick={() => onClose(false)}>Zamknij</button>}
+      {!adding && (!bicycleId || intake.data?.activeCard) && <button type="button" className="button" onClick={() => onClose(false)}>Zamknij</button>}
     </section>
   );
 }

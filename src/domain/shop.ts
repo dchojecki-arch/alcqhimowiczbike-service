@@ -1,6 +1,6 @@
 /** Obsługa klienta: kosztorysy, gwarancje, karta lojalnościowa, powiadomienia, paszport i ustawienia serwisu. */
 import { z } from 'zod';
-import { bicycleSchema, bicycleTypeSchema, customerSchema, id, isoDate, mileage, money, replacedPartSchema, serviceTypeSchema, timestamp } from './entities';
+import { bicycleSchema, bicycleTypeSchema, customerSchema, id, isoDate, mileage, money, phone, replacedPartSchema, serviceTypeSchema, timestamp } from './entities';
 import { componentStatusSchema } from './status';
 import { bookingRulesSchema, CARD_STATUSES, DEFAULT_BOOKING } from './workshop';
 
@@ -129,7 +129,6 @@ export const DELIVERY_LABELS: Record<Delivery['status'], string> = { PENDING: 'C
 export const deliveryViewSchema = deliverySchema.extend({ title: z.string() });
 export type DeliveryView = z.infer<typeof deliveryViewSchema>;
 
-const phone = z.string().trim().transform((s) => s.replace(/[\s()-]/g, '').replace(/^00/, '+').replace(/^(?=\d{9}$)/, '+48')).pipe(z.string().regex(/^\+\d{9,15}$/, 'Podaj numer, na przykład 600 100 200')).nullable();
 const email = z.string().trim().pipe(z.email('Sprawdź adres e-mail').max(200)).nullable();
 export const saveCustomerInput = z.object({ id, name: text(120, 2, 'Podaj imię i nazwisko klienta'), phone, email });
 export type SaveCustomerInput = z.input<typeof saveCustomerInput>;

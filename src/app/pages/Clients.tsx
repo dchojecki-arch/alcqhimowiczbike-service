@@ -34,7 +34,7 @@ export function ClientsPage() {
   return (
     <div className="page"><div className="page-inner wide">
       <header className="page-head"><div><h2>Klienci i rowery</h2></div>{adding === null && <button type="button" className="button button-primary" onClick={() => setAdding('')}><Icon name="plus" />Nowy klient</button>}</header>
-      {adding !== null && <BikeForm key={adding} customerId={adding} onClose={() => setAdding(null)} onAccess={(a) => { setAdding(null); setAccess(a); }} />}
+      {adding !== null && <BikeForm key={adding} customerId={adding} onClose={() => setAdding(null)} onAccess={(a) => { setAdding(null); setAccess(a); open('clients', { bicycleId: a.bicycleId }); }} />}
       <div className="clients">
         <section className="card glass"><h3>Wszyscy klienci</h3>
           <Field label="Szukaj" hint="Nazwisko, numer klienta, telefon, e-mail lub rower.">{(p) => <input {...p} type="search" value={query} onChange={(e) => setQuery(e.target.value)} />}</Field>
@@ -155,7 +155,7 @@ function Message({ customer: c }: { customer: CustomerDetails }) {
   );
 }
 
-function AccessCard({ access: a, onClose }: { access: Access; onClose: () => void }) {
+export function AccessCard({ access: a, onClose }: { access: Access; onClose: () => void }) {
   const { notify } = useApp();
   const copy = async () => { try { await navigator.clipboard.writeText(`Numer klienta: ${a.customerNumber}${a.password ? `\nHasło: ${a.password}` : ''}`); notify('Skopiowano dane do logowania.'); } catch { notify('Nie udało się skopiować. Przepisz dane ręcznie.', 'error'); } };
   return (
@@ -169,18 +169,18 @@ function AccessCard({ access: a, onClose }: { access: Access; onClose: () => voi
   );
 }
 
-function BikeForm({ customerId: first, onClose, onAccess }: { customerId: string; onClose: () => void; onAccess: (a: Access) => void }) {
-  const { repository, version, open } = useApp();
+export function BikeForm({ customerId: first, name = '', phone = '', onClose, onAccess }: { customerId: string; name?: string; phone?: string; onClose: () => void; onAccess: (a: Access) => void }) {
+  const { repository, version } = useApp();
   const customers = useQuery('customers', () => repository.listCustomers(), version);
   const { busy, errors, save } = useSave();
   const [customerId, setCustomerId] = useState(first);
-  const [person, setPerson] = useState({ name: '', phone: '', email: '' });
+  const [person, setPerson] = useState({ name, phone, email: '' });
   const [f, setF] = useState<BikeText>({ brand: '', model: '', type: 'mountain-bike', year: '', serialNumber: '', frameNumber: '', mileage: '0' });
   const [parts, setParts] = useState<ReadonlySet<string>>(new Set(TYPICAL_PARTS['mountain-bike']));
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const a = await save(() => repository.createBicycle({ customerId: customerId || null, customerName: person.name, customerPhone: customerId ? null : orNull(person.phone), customerEmail: customerId ? null : orNull(person.email), ...bikeInput(f), optionalParts: [...parts] }), 'Rower dodany.');
-    if (a) { onAccess(a); open('clients', { bicycleId: a.bicycleId }); }
+    if (a) onAccess(a);
   }
   const contact = (k: keyof typeof person, label: string, error: string | undefined, type = 'text') => <Field label={label} error={error}>{(p) => <input {...p} type={type} autoComplete="off" value={person[k]} onChange={(e) => setPerson((x) => ({ ...x, [k]: e.target.value }))} />}</Field>;
   return (
