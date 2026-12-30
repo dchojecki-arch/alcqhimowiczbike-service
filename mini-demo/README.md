@@ -3,7 +3,7 @@
 Okrojona, klikalna wersja aplikacji w jednym pliku HTML. Działa bez serwera, logowania i sieci, na zmyślonych danych, które wracają po odświeżeniu.
 
 ```
-npm run build:mini   # wynik: dist-mini-demo/index.html
+npm run build:mini   # wynik: dist-mini-demo/index.html, ostatnia gotowa wersja leży w mini-demo/gotowe
 ```
 
 - Ekrany pochodzą wprost z `src`, więc demo zmienia się razem z aplikacją po ponownym zbudowaniu.
