@@ -8,7 +8,7 @@ import type {
   Passport, SaveComponentInput, SaveCustomerInput, SaveEstimateInput, ShopInfo, ShopSettings, Staff, StaffAccess, StaffInput, UpdateBicycleInput, WarrantyInspection, WarrantyView,
 } from '../domain/shop';
 import type {
-  Appointment, AppointmentView, BookingDay, CancelAppointmentInput, Intake, ReceiveBicycleInput, RepairState, SaveAppointmentInput, SaveCardInput, ServiceCard, ServiceCardView, SetCardStatusInput, SetTaskInput,
+  Appointment, AppointmentView, BookingDay, CancelAppointmentInput, Intake, ReceiveBicycleInput, RepairState, SaveAppointmentInput, SaveVisitPlanInput, SaveCardInput, ServiceCard, ServiceCardView, SetCardStatusInput, SetTaskInput,
 } from '../domain/workshop';
 
 /** Logowanie i dane widoczne przed zalogowaniem. */
@@ -66,6 +66,7 @@ export interface BikeRepository {
   listBookingDays(): Promise<BookingDay[]>;
   listAppointments(from: string, to: string): Promise<AppointmentView[]>;
   saveAppointment(input: SaveAppointmentInput): Promise<Appointment>;
+  saveVisitPlan(input: SaveVisitPlanInput): Promise<AppointmentView>;
   cancelAppointment(input: CancelAppointmentInput): Promise<Appointment>;
   listServiceCards(): Promise<ServiceCardView[]>;
   listRepairs(): Promise<RepairState[]>;

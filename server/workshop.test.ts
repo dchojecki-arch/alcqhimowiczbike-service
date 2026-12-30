@@ -145,6 +145,37 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
     expect(await seen(CLIENT)).toMatchObject({ customerName: 'Anna Nowak' });
   });
 
+  it('kroki wizyty dają kosztorys i zadania na karcie, a klient widzi tylko wysłany kosztorys', async () => {
+    expect((await s.getSettings(TECH)).prices).toContainEqual({ name: 'Odpowietrzanie hamulców', price: 8000 });
+    const a = await s.saveAppointment(TECH, visit), step = (text: string, price: number | null, id: string | null = null) => ({ id, text, price });
+    await expect(s.saveVisitPlan(CLIENT, { id: a.id, steps: [], estimate: false })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(s.saveVisitPlan(TECH, { id: a.id, steps: [step('x', -1)], estimate: false })).rejects.toMatchObject({ code: 'INVALID' });
+    await expect(s.saveVisitPlan(TECH, { id: a.id, steps: [step('Jazda próbna', null)], estimate: true })).rejects.toMatchObject({ code: 'INVALID' });
+    const first = await s.saveVisitPlan(TECH, { id: a.id, steps: [step('Odpowietrzanie hamulców', 8000), step('Jazda próbna', null)], estimate: true });
+    expect(first.estimate).toMatchObject({ status: 'DRAFT' });
+    const period = { from: visit.day, to: visit.day };
+    expect((await s.listAppointments(CLIENT, period)).find((x) => x.id === a.id)).toMatchObject({ steps: null, estimateId: null, estimate: null });
+    expect((await s.listEstimates(CLIENT, 'bic_mtb')).some((e) => e.id === first.estimateId)).toBe(false);
+    // Przesunięcie wizyty nie gubi kroków, a szkic idzie za zmianą cen.
+    await s.saveAppointment(TECH, { ...visit, id: a.id, hour: '12:00' });
+    const [brakes, ride] = first.steps!;
+    await s.saveVisitPlan(TECH, { id: a.id, steps: [step('Odpowietrzanie hamulców', 9000, brakes!.id), step('Jazda próbna', null, ride!.id)], estimate: false });
+    const draft = async () => (await store.get('estimates', first.estimateId!))!;
+    expect((await draft()).items).toMatchObject([{ name: 'Odpowietrzanie hamulców', unitPrice: 9000, kind: 'LABOUR' }]);
+    await s.sendEstimate(TECH, { id: first.estimateId });
+    const c = await s.receiveBicycle(TECH, { ...card, appointmentId: a.id, tasks: [{ id: brakes!.id, text: brakes!.text, componentId: null }, { id: ride!.id, text: ride!.text, componentId: null }] });
+    expect(c.tasks.map((t) => t.id)).toEqual([brakes!.id, ride!.id]);
+    await s.setCardTask(TECH, { cardId: c.id, taskId: brakes!.id, done: true });
+    // Usunięty krok znika z karty, chyba że jest już zrobiony. Wysłany kosztorys się nie zmienia.
+    await s.saveVisitPlan(TECH, { id: a.id, steps: [step('Wymiana klocków', 5000)], estimate: false });
+    expect((await store.get('serviceCards', c.id))!.tasks.map((t) => t.text)).toEqual(['Odpowietrzanie hamulców', 'Wymiana klocków']);
+    expect((await draft()).items).toHaveLength(1);
+    await expect(s.saveVisitPlan(TECH, { id: a.id, steps: [step('Wymiana klocków', 5000)], estimate: true })).rejects.toMatchObject({ code: 'CONFLICT' });
+    const g = await s.saveAppointment(TECH, { ...visit, bicycleId: null, guest: { name: 'Marek', phone: null, bike: '' } });
+    expect((await s.saveVisitPlan(TECH, { id: g.id, steps: [step('Odpowietrzanie hamulców', 8000)], estimate: false })).steps).toHaveLength(1);
+    await expect(s.saveVisitPlan(TECH, { id: g.id, steps: [step('Odpowietrzanie hamulców', 8000)], estimate: true })).rejects.toMatchObject({ code: 'INVALID' });
+  });
+
   it('przypomnienie o wizycie wychodzi raz, dzień przed terminem', async () => {
     await s.saveAppointment(TECH, visit);
     const count = async () => (await s.listNotifications(CLIENT)).filter((n) => n.title === 'Jutro serwis roweru').length;

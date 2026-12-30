@@ -27,7 +27,7 @@ export const COLUMNS: { [T in TableName]: Columns<Tables[T]> } = {
   notifications: { id: 'text', customerId: 'text', bicycleId: 'text', view: 'text', title: 'text', body: 'text', createdAt: 'time', readAt: 'time' },
   deliveries: { id: 'text', notificationId: 'text', customerId: 'text', channel: 'text', recipient: 'text', status: 'text', attempts: 'int', error: 'text', createdAt: 'time', updatedAt: 'time' },
   settings: { id: 'text', data: 'json' },
-  appointments: { id: 'text', bicycleId: 'text', guest: 'json', service: 'text', note: 'text', day: 'date', hour: 'text', status: 'text', reason: 'text', createdById: 'text', createdAt: 'time' },
+  appointments: { id: 'text', bicycleId: 'text', guest: 'json', service: 'text', note: 'text', day: 'date', hour: 'text', status: 'text', reason: 'text', createdById: 'text', createdAt: 'time', steps: 'json', estimateId: 'text' },
   serviceCards: {
     id: 'text', bicycleId: 'text', number: 'text', appointmentId: 'text', serviceOrderId: 'text', status: 'text', receivedOn: 'date', promisedOn: 'date', mileage: 'int',
     request: 'text', accessories: 'text', note: 'text', tasks: 'json', technicianId: 'text', technicianName: 'text', createdAt: 'time', readyAt: 'time', releasedAt: 'time',

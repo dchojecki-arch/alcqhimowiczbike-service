@@ -66,7 +66,18 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
   await expect(page.locator('.visit', { hasText: `Telefon ${tag}` })).toBeVisible();
   await page.reload();
   await expect(page.locator('.visit', { hasText: `Telefon ${tag}` })).toBeVisible();
-  await shot('2b-kalendarz');
+  await page.locator('.visit', { hasText: `Telefon ${tag}` }).click();
+  const visit = page.getByRole('dialog', { name: 'Wizyta' });
+  await visit.getByRole('button', { name: 'Dodaj kroki' }).click();
+  await visit.getByLabel('Dodaj usługę z cennika').selectOption({ label: 'Odpowietrzanie hamulców, 80,00 zł' });
+  await shot('2b-kroki');
+  await visit.getByRole('button', { name: 'Zapisz kroki' }).click();
+  await expect(visit.locator('.total')).toContainText('80,00');
+  await page.reload();
+  await page.locator('.visit', { hasText: `Telefon ${tag}` }).click();
+  await expect(visit.locator('.total')).toContainText('80,00');
+  await shot('2c-kosztorys');
+  await visit.getByRole('button', { name: 'Zamknij' }).click();
 
   const anna = await addCustomer(page, `Ewa Pierwsza ${tag}`, 'Scarp'), piotr = await addCustomer(page, `Adam Drugi ${tag}`, 'Chicago');
   expect(anna.login).toMatch(/^KL-\d{6}$/);

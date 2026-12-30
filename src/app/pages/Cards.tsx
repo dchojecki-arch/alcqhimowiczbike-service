@@ -87,7 +87,11 @@ function ReceiveFields({ bicycleId, visit, intake, onClose }: { bicycleId: strin
   const { busy, errors, save } = useSave();
   const [facts, setFacts] = useState<Facts>({ promisedOn: '', request: visit ? [visit.service, visit.note].filter(Boolean).join('. ') : '', accessories: '', note: '' });
   const [mileage, setMileage] = useState(String(intake.mileage));
-  const [rows, setRows] = useState<Row[]>(() => intake.hints.map(fromHint));
+  const [rows, setRows] = useState<Row[]>(() => {
+    // Kroki wizyty idą na kartę z tym samym identyfikatorem. Pozycji z ich kosztorysu nie powtarzamy.
+    const steps = visit?.steps ?? [], own = visit?.estimate ? ` (${visit.estimate.number})` : null;
+    return [...steps.map((s): Row => ({ key: ++rowKey, id: s.id, text: s.text, componentId: null })), ...intake.hints.filter((h) => !(h.source === 'ESTIMATE' && own && steps.some((s) => h.text === `${s.text}${own}`))).map(fromHint)];
+  });
   const km = /^\d+$/.test(mileage.trim()) ? Number(mileage) : -1;
   return (
     <form className="form" noValidate aria-label="Karta serwisowa" onSubmit={(e) => { e.preventDefault(); void save(() => repository.receiveBicycle({ bicycleId, appointmentId: visit?.id ?? null, mileage: km, ...facts, promisedOn: facts.promisedOn || null, tasks: toInput(rows) }), 'Rower przyjęty. Karta serwisowa jest gotowa.').then((r) => { if (r) onClose(true); }); }}>

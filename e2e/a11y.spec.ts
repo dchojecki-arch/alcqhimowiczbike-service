@@ -19,6 +19,7 @@ test('ekrany klienta i serwisanta spełniają automatyczne kryteria WCAG 2.1 AA'
   await check('kosztorys');
   await go('Kalendarz'); await expect(page.locator('.day')).toHaveCount(7); await check('plan tygodnia');
   await page.locator('.visit:not(.pickup)').first().click(); await check('wizyta'); await page.getByRole('button', { name: 'Zamknij' }).last().click();
+  await page.getByRole('button', { name: 'Miesiąc', exact: true }).click(); await expect(page.locator('.month-day').first()).toBeVisible(); await check('miesiąc serwisu');
   await page.getByRole('button', { name: /^W serwisie/ }).click(); await expect(page.locator('.service-card').first()).toBeVisible(); await check('karty serwisowe');
   await page.getByRole('button', { name: 'Edytuj kartę' }).first().click(); await check('edycja karty');
   await go('Paszport'); await page.getByRole('button', { name: 'Dodaj gwarancję' }).click(); await check('paszport');

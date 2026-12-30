@@ -4,7 +4,8 @@ import regularUrl from '../assets/InstrumentSans_400Regular.ttf?url';
 import boldUrl from '../assets/InstrumentSans_600SemiBold.ttf?url';
 import { BRAND } from '../domain/brand';
 import { BICYCLE_TYPE_LABELS, SERVICE_TYPE_LABELS, type BicycleOverview, type HistoryItem, type ServiceBook } from '../domain/entities';
-import type { Passport } from '../domain/shop';
+import type { EstimateItem, Passport, ShopInfo } from '../domain/shop';
+import type { AppointmentView } from '../domain/workshop';
 import { requireRegistryEntry } from '../domain/registry';
 import { LOGO_NAME, LOGO_PATHS, LOGO_SIZE } from './logoPaths';
 import { STATUS_STYLES } from '../domain/status';
@@ -132,6 +133,19 @@ export async function buildEntryPdf(overview: BicycleOverview, e: HistoryItem, f
   w.facts([['Rower', `${overview.bicycle.brand} ${overview.bicycle.model}`], ['Właściciel', overview.customerName], ['Numer seryjny', overview.bicycle.serialNumber ?? 'Brak danych']]);
   entry(w, e);
   return w.save(LOGO_NAME);
+}
+
+/** Kosztorys z wizyty. Działa też dla osoby bez konta. */
+export async function buildVisitEstimatePdf(a: AppointmentView, items: EstimateItem[], shop: ShopInfo, demo = false, fonts?: PdfFonts): Promise<Blob> {
+  const w = await create('Kosztorys', fonts);
+  if (demo) w.text(DEMO, { color: BRAND_INK, bold: true });
+  w.text(a.estimate ? `Kosztorys ${a.estimate.number}` : 'Kosztorys', { size: 24, bold: true, gap: 10 });
+  w.facts([['Serwis', [shop.name, shop.address, shop.phone].filter(Boolean).join(', ')], ['Klient', a.customerName], ...(a.guest && !a.guest.bike ? [] : [['Rower', a.bikeLabel] as [string, string]]), ['Wizyta', `${formatDate(a.day)}, ${a.hour}`]]);
+  w.heading('Usługi');
+  for (const i of items) { w.keep(34); w.text(i.name, { gap: 0 }); w.text(formatMoney(i.quantity * i.unitPrice), { bold: true, gap: 6 }); }
+  w.rule();
+  w.text(`Razem: ${formatMoney(items.reduce((s, i) => s + i.quantity * i.unitPrice, 0))}`, { size: 14, bold: true });
+  return w.save(`${shop.name || LOGO_NAME}${demo ? `. ${DEMO}` : ''}`);
 }
 
 /** Paszport dla kupującego. Dane w `Passport` nie zawierają właściciela, kosztów ani numeru do logowania. */

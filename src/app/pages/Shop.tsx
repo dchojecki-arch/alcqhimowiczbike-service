@@ -63,6 +63,8 @@ function SettingsForm({ initial }: { initial: ShopSettings }) {
   const [brands, setBrands] = useState(initial.info.brands.join('\n'));
   const [systems, setSystems] = useState(initial.info.ebikeSystems.join('\n'));
   const [services, setServices] = useState(() => initial.info.services.map((s) => ({ ...s, key: ++key })));
+  const [prices, setPrices] = useState(() => initial.prices.map((s) => ({ name: s.name, price: amount(s.price), key: ++key })));
+  const priced = prices.filter((s) => s.name.trim() || s.price.trim());
   const [loyalty, setLoyalty] = useState({ ...initial.loyalty, stampsRequired: String(initial.loyalty.stampsRequired), labourOver: amount(initial.loyalty.labourOver), partsOver: amount(initial.loyalty.partsOver) });
   const [booking, setBooking] = useState({ ...initial.booking, dailyLimit: String(initial.booking.dailyLimit), leadDays: String(initial.booking.leadDays) });
   const [dayOff, setDayOff] = useState('');
@@ -73,7 +75,7 @@ function SettingsForm({ initial }: { initial: ShopSettings }) {
   const line = (k: 'name' | 'phone' | 'email' | 'address' | 'hours' | 'website', label: string, type = 'text') => <Field label={label} error={errors[`info.${k}`]}>{(p) => <input {...p} type={type} value={info[k]} onChange={(e) => setInfo((x) => ({ ...x, [k]: e.target.value }))} />}</Field>;
   const limit = (k: 'labourOver' | 'partsOver', label: string) => <Field label={label} error={errors[`loyalty.${k}`] && 'Podaj kwotę, na przykład 250'}>{(p) => <input {...p} inputMode="decimal" value={loyalty[k]} onChange={(e) => setLoyalty((x) => ({ ...x, [k]: e.target.value }))} />}</Field>;
   return (
-    <form className="page-list" noValidate onSubmit={(e) => { e.preventDefault(); void save(() => repository.saveSettings({ info: { ...info, brands: lines(brands), ebikeSystems: lines(systems), services: filled.map(({ name, description }) => ({ name, description })) }, loyalty: { ...loyalty, stampsRequired: Number(loyalty.stampsRequired) || 0, labourOver: grosze(loyalty.labourOver), partsOver: grosze(loyalty.partsOver) }, booking: { ...booking, dailyLimit: whole(booking.dailyLimit), leadDays: whole(booking.leadDays) } }), 'Ustawienia zapisane.'); }}>
+    <form className="page-list" noValidate onSubmit={(e) => { e.preventDefault(); void save(() => repository.saveSettings({ info: { ...info, brands: lines(brands), ebikeSystems: lines(systems), services: filled.map(({ name, description }) => ({ name, description })) }, prices: priced.map((s) => ({ name: s.name, price: grosze(s.price) ?? -1 })), loyalty: { ...loyalty, stampsRequired: Number(loyalty.stampsRequired) || 0, labourOver: grosze(loyalty.labourOver), partsOver: grosze(loyalty.partsOver) }, booking: { ...booking, dailyLimit: whole(booking.dailyLimit), leadDays: whole(booking.leadDays) } }), 'Ustawienia zapisane.'); }}>
       <section className="card glass form"><h3>Firma</h3>
         {line('name', 'Nazwa serwisu')}
         <Field label="O serwisie" error={errors['info.about']} hint="Czym się zajmujesz i czego jesteś przedstawicielem.">{(p) => <textarea {...p} rows={3} value={info.about} onChange={(e) => setInfo((x) => ({ ...x, about: e.target.value }))} />}</Field>
@@ -88,6 +90,14 @@ function SettingsForm({ initial }: { initial: ShopSettings }) {
           <button type="button" className="icon-button" aria-label={`Usuń usługę ${s.name || row + 1}`} onClick={() => setServices((l) => l.filter((x) => x.key !== s.key))}><Icon name="close" size={16} /></button>
         </div>; })}
         <button type="button" className="button" onClick={() => setServices((l) => [...l, { key: ++key, name: '', description: '' }])}><Icon name="plus" />Dodaj usługę</button>
+      </section>
+      <section className="card glass form" aria-label="Cennik"><h3>Cennik</h3><p className="hint">Te usługi dodasz do wizyty jednym wyborem, a kosztorys policzy się sam. Klienci nie widzą cennika.</p>
+        {prices.map((s, row) => { const n = priced.indexOf(s); return <div key={s.key} className="plan-row price-row" role="group" aria-label={`Pozycja cennika ${row + 1}`}>
+          <Field label="Nazwa" error={n < 0 ? undefined : errors[`prices.${n}.name`]}>{(p) => <input {...p} value={s.name} onChange={(e) => setPrices((l) => l.map((x) => (x.key === s.key ? { ...x, name: e.target.value } : x)))} />}</Field>
+          <Field label="Cena (zł)" error={n >= 0 && errors[`prices.${n}.price`] ? 'Na przykład 80' : undefined}>{(p) => <input {...p} inputMode="decimal" value={s.price} onChange={(e) => setPrices((l) => l.map((x) => (x.key === s.key ? { ...x, price: e.target.value } : x)))} />}</Field>
+          <button type="button" className="icon-button" aria-label={`Usuń z cennika ${s.name || row + 1}`} onClick={() => setPrices((l) => l.filter((x) => x.key !== s.key))}><Icon name="close" size={16} /></button>
+        </div>; })}
+        <button type="button" className="button" onClick={() => setPrices((l) => [...l, { key: ++key, name: '', price: '' }])}><Icon name="plus" />Dodaj do cennika</button>
       </section>
       <section className="card glass form"><h3>Zapisy na serwis</h3>
         <label className="check"><input type="checkbox" checked={booking.enabled} onChange={(e) => setBooking((x) => ({ ...x, enabled: e.target.checked }))} /><span>Klienci mogą wybierać termin w aplikacji</span></label>

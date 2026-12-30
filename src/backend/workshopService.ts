@@ -1,12 +1,13 @@
 import type { Bicycle, User } from '../domain/entities';
 import { isAssembly, requireRegistryEntry } from '../domain/registry';
-import { inspectionState } from '../domain/shop';
+import { inspectionState, stepItems } from '../domain/shop';
 import { needsAction } from '../domain/status';
 import {
-  addDays, BOOKING_HORIZON_DAYS, CARD_NEXT, cancelAppointmentInput, closedReason, isUpcoming, periodInput, receiveBicycleInput, saveAppointmentInput, saveCardInput, setCardStatusInput, setTaskInput, shopHour, slotsFor, takesPlace,
+  addDays, BOOKING_HORIZON_DAYS, CARD_NEXT, cancelAppointmentInput, closedReason, isUpcoming, periodInput, receiveBicycleInput, saveAppointmentInput, saveCardInput, saveVisitPlanInput, setCardStatusInput, setTaskInput, shopHour, slotsFor, takesPlace,
   type Appointment, type AppointmentView, type BookingDay, type CardTask, type Intake, type RepairState, type SaveCardInput, type ServiceCard, type ServiceCardView, type TaskHint,
 } from '../domain/workshop';
 import { ServiceError } from './errors';
+import { insertDraft } from './estimates';
 import { bikeLabel as label, invalid, parse, plDate, readSettings } from './guards';
 import type { ShopContext } from './shopService';
 import type { Store } from './store';
@@ -30,11 +31,15 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
   }
   async function withPerson(rows: Appointment[]): Promise<AppointmentView[]> {
     const known = new Map((await withOwner(rows.flatMap((a) => (a.bicycleId ? [{ id: a.id, bicycleId: a.bicycleId }] : [])))).map((x) => [x.id, x]));
-    return rows.map((a) => {
+    const linked = new Map((await Promise.all(rows.flatMap((a) => (a.estimateId ? [store.get('estimates', a.estimateId)] : [])))).flatMap((e) => (e ? [[e.id, { number: e.number, status: e.status }] as const] : [])));
+    return rows.map((row) => {
+      const a = { ...row, estimate: (row.estimateId && linked.get(row.estimateId)) || null };
       const k = known.get(a.id), g = a.guest;
       return k ? { ...a, bikeLabel: k.bikeLabel, customerName: k.customerName, customerPhone: k.customerPhone } : { ...a, bikeLabel: g?.bike || 'Rower bez opisu', customerName: g?.name ?? '', customerPhone: g?.phone ?? null };
     });
   }
+  /** Kroki, ceny i szkic kosztorysu widzi tylko serwis. Klient dostaje gotowy kosztorys po wysłaniu. */
+  const visibleTo = <T extends Appointment>(user: User, a: T): T => (user.role === 'client' ? { ...a, steps: null, estimateId: null } : a);
   const ownBikes = async (user: User) => new Set((await store.find('bicycles', { customerId: user.customerId! })).map((b) => b.id));
 
   async function appointmentFor(user: User, id: string, db: Store) {
@@ -89,7 +94,7 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
       const { from, to } = parse(periodInput, raw);
       const own = user.role === 'client' ? await ownBikes(user) : null;
       const rows = (await store.find('appointments', {})).filter((a) => a.day >= from && a.day <= to && (!own || (a.bicycleId !== null && own.has(a.bicycleId))));
-      return withPerson(rows.sort((a, b) => `${a.day}${a.hour}`.localeCompare(`${b.day}${b.hour}`)));
+      return withPerson(rows.map((a) => visibleTo(user, a)).sort((a, b) => `${a.day}${a.hour}`.localeCompare(`${b.day}${b.hour}`)));
     },
     /** Klient wysyła prośbę o termin. Serwisant zapisuje od razu, także poza limitem i godzinami przyjęć. */
     async saveAppointment(user: User, raw: unknown): Promise<Appointment> {
@@ -124,7 +129,7 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
           if (!slotsFor(booking, input.day).includes(input.hour) || (input.day === today() && input.hour <= shopHour(now()))) throw invalid('hour', 'Wybierz godzinę z listy');
           if ((await tx.find('appointments', { day: input.day })).filter(takesPlace).length >= booking.dailyLimit) throw invalid('day', 'Ostatnie miejsce tego dnia właśnie zajęto. Wybierz inny dzień.');
         }
-        const a: Appointment = { id: newId(), ...input, status: manages ? 'CONFIRMED' : 'REQUESTED', reason: null, createdById: user.id, createdAt: stamp() };
+        const a: Appointment = { id: newId(), ...input, status: manages ? 'CONFIRMED' : 'REQUESTED', reason: null, createdById: user.id, createdAt: stamp(), steps: null, estimateId: null };
         await tx.insert('appointments', a);
         if (!bike) { /* Osoba bez konta nie dostaje powiadomień. */ }
         else if (manages) await notify(tx, client(bike, 'Umówiliśmy serwis', `${a.service}, ${label(bike)}. Zapraszamy ${at(a)}.`), { outside: true });
@@ -147,8 +152,44 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
         // Porządkowanie dawnych wizyt nie powinno wysyłać klientowi SMS-a.
         else if (a.day >= today()) await notify(tx, client(bike, 'Serwis odwołał wizytę', body), { outside: true });
         await audit(tx, user, 'appointment.cancel', 'appointments', id, reason);
-        return { ...a, ...patch };
+        return visibleTo(user, { ...a, ...patch });
       });
+    },
+    /** Kroki serwisowe z cenami. Szkic kosztorysu i otwarta karta idą za zmianami, a wysłany kosztorys zostaje taki, jaki widział klient. */
+    async saveVisitPlan(user: User, raw: unknown): Promise<AppointmentView> {
+      requirePermission(user, 'workshop:manage');
+      const input = parse(saveVisitPlanInput, raw);
+      const saved = await store.transaction(async (tx) => {
+        const { a, bike } = await appointmentFor(user, input.id, tx);
+        if (a.status === 'CANCELLED') throw new ServiceError('CONFLICT', 'Ta wizyta jest odwołana.');
+        const before = a.steps ?? [], known = new Set(before.map((s) => s.id));
+        const steps = input.steps.map((s) => ({ ...s, id: s.id && known.has(s.id) ? s.id : newId() }));
+        const items = stepItems(steps);
+        const linked = a.estimateId ? await tx.get('estimates', a.estimateId) : null;
+        let estimateId = a.estimateId;
+        if (linked?.status === 'DRAFT') {
+          // Pozycje dopisane ręcznie w kosztorysie zostają.
+          const names = new Set([...before, ...steps].map((s) => s.text));
+          const next = [...items, ...linked.items.filter((i) => !names.has(i.name))];
+          if (next.length) await tx.update('estimates', linked.id, { items: next });
+        } else if (input.estimate) {
+          if (!bike) throw new ServiceError('INVALID', 'Kosztorys do akceptacji wymaga klienta z kontem. Dla tej osoby pobierz PDF.');
+          if (linked) throw new ServiceError('CONFLICT', `Ta wizyta ma już kosztorys ${linked.number}.`);
+          if (!items.length) throw new ServiceError('INVALID', 'Dodaj cenę do co najmniej jednego kroku.');
+          estimateId = (await insertDraft(tx, user, { guards, now, newId }, { bicycleId: bike.id, diagnosis: `Wizyta ${plDate(a.day)}: ${a.service}`, items, validUntil: null })).id;
+        }
+        const card = bike && a.status === 'ARRIVED' ? (await tx.find('serviceCards', { appointmentId: a.id }))[0] : undefined;
+        if (card && card.status !== 'RELEASED') {
+          const fresh = new Map(steps.map((s) => [s.id, s.text])), old = new Map(before.map((s) => [s.id, s.text])), present = new Set(card.tasks.map((t) => t.id));
+          // Wykonanego zadania nie usuwamy, a tekst poprawiony na karcie zostaje, jeśli krok się nie zmienił.
+          const kept = card.tasks.filter((t) => t.doneAt || !old.has(t.id) || fresh.has(t.id)).map((t) => (fresh.has(t.id) && fresh.get(t.id) !== old.get(t.id) ? { ...t, text: fresh.get(t.id)! } : t));
+          await tx.update('serviceCards', card.id, { tasks: [...kept, ...steps.filter((s) => !old.has(s.id) && !present.has(s.id)).map((s) => ({ id: s.id, text: s.text, componentId: null, doneAt: null, doneBy: null }))] });
+        }
+        await tx.update('appointments', a.id, { steps, estimateId });
+        await audit(tx, user, 'appointment.plan', 'appointments', a.id, `Kroki: ${before.length} -> ${steps.length}`);
+        return { ...a, steps, estimateId };
+      });
+      return (await withPerson([saved]))[0]!;
     },
     /** Przypomnienie dzień przed wizytą. Stały identyfikator nie dopuszcza duplikatu. */
     async remindVisits(): Promise<void> {
@@ -205,9 +246,11 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
         const open = await activeCard(tx, bike.id);
         if (open) throw new ServiceError('CONFLICT', `Ten rower jest już w serwisie, karta ${open.number}.`);
         if (input.mileage < bike.mileage) throw invalid('mileage', `Ostatni zapisany przebieg to ${bike.mileage} km`);
+        let planned: CardTask[] = [];
         if (appointmentId) {
           const { a } = await appointmentFor(user, appointmentId, tx);
           if ((a.bicycleId && a.bicycleId !== bike.id) || (a.status !== 'REQUESTED' && a.status !== 'CONFIRMED')) throw new ServiceError('CONFLICT', 'Ta wizyta się zmieniła. Odśwież kalendarz.');
+          planned = (a.steps ?? []).map((s) => ({ id: s.id, text: s.text, componentId: null, doneAt: null, doneBy: null }));
           // Szybki zapis dostaje rower z bazy dopiero przy przyjęciu.
           await tx.update('appointments', a.id, { status: 'ARRIVED', bicycleId: bike.id, guest: null });
         }
@@ -216,7 +259,7 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
         const number = `${prefix}${String(last + 1).padStart(4, '0')}`;
         const serviceOrderId = newId();
         await tx.insert('orders', { id: serviceOrderId, bicycleId: bike.id, number, title: 'Wizyta w serwisie', openedAt: today(), status: 'OPEN' });
-        const c: ServiceCard = { id: newId(), number, appointmentId, serviceOrderId, status: 'RECEIVED', receivedOn: today(), ...input, tasks: await buildTasks(tx, bike.id, tasks, []), technicianId: user.id, technicianName: user.name, createdAt: stamp(), readyAt: null, releasedAt: null };
+        const c: ServiceCard = { id: newId(), number, appointmentId, serviceOrderId, status: 'RECEIVED', receivedOn: today(), ...input, tasks: await buildTasks(tx, bike.id, tasks, planned), technicianId: user.id, technicianName: user.name, createdAt: stamp(), readyAt: null, releasedAt: null };
         await tx.insert('serviceCards', c);
         if (input.mileage > bike.mileage) await tx.update('bicycles', bike.id, { mileage: input.mileage });
         await notify(tx, client(bike, 'Przyjęliśmy rower na serwis', `${label(bike)}, karta ${number}.${c.promisedOn ? ` Planowany odbiór: ${plDate(c.promisedOn)}.` : ''}`));

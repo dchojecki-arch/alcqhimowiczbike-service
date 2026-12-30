@@ -53,6 +53,7 @@ export const ROUTES = {
   listBookingDays: { method: 'GET', path: '/booking-days', response: z.array(bookingDaySchema), run: (s, u) => s.listBookingDays(u) },
   listAppointments: { method: 'GET', path: '/appointments/:from/:to', response: z.array(appointmentViewSchema), run: (s, u, p) => s.listAppointments(u, p) },
   saveAppointment: { method: 'POST', path: '/appointments', response: appointmentSchema, run: (s, u, _p, b) => s.saveAppointment(u, b) },
+  saveVisitPlan: { method: 'POST', path: '/appointments/plan', response: appointmentViewSchema, run: (s, u, _p, b) => s.saveVisitPlan(u, b) },
   cancelAppointment: { method: 'POST', path: '/appointments/cancel', response: appointmentSchema, run: (s, u, _p, b) => s.cancelAppointment(u, b) },
   listServiceCards: { method: 'GET', path: '/service-cards', response: z.array(serviceCardViewSchema), run: (s, u) => s.listServiceCards(u) },
   listRepairs: { method: 'GET', path: '/repairs', response: z.array(repairStateSchema), run: (s, u) => s.listRepairs(u) },

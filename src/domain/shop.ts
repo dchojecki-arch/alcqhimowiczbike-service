@@ -2,14 +2,13 @@
 import { z } from 'zod';
 import { bicycleSchema, bicycleTypeSchema, customerSchema, id, isoDate, mileage, money, phone, replacedPartSchema, serviceTypeSchema, timestamp } from './entities';
 import { componentStatusSchema } from './status';
-import { bookingRulesSchema, CARD_STATUSES, DEFAULT_BOOKING } from './workshop';
+import { bookingRulesSchema, CARD_STATUSES, DEFAULT_BOOKING, ESTIMATE_STATUSES, type VisitStep } from './workshop';
 
 const text = (max: number, min = 1, message = 'Uzupełnij to pole') => z.string().trim().min(min, message).max(max);
 const optional = (max: number) => z.string().trim().max(max).nullable();
 
 /* ---- Kosztorys ---- */
 
-export const ESTIMATE_STATUSES = ['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED', 'COMPLETED'] as const;
 export type EstimateStatus = (typeof ESTIMATE_STATUSES)[number];
 export const ESTIMATE_STATUS_LABELS: Record<EstimateStatus, string> = {
   DRAFT: 'Szkic', SENT: 'Czeka na decyzję', ACCEPTED: 'Zaakceptowany', REJECTED: 'Odrzucony', COMPLETED: 'Naprawa zakończona',
@@ -33,6 +32,9 @@ export const estimateSchema = z.object({
 });
 export type Estimate = z.infer<typeof estimateSchema>;
 export const estimateTotal = (e: Pick<Estimate, 'items'>) => e.items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
+
+/** Pozycje kosztorysu z kroków wizyty. */
+export const stepItems = (steps: readonly Pick<VisitStep, 'text' | 'price'>[]) => steps.flatMap((s): EstimateItem[] => (s.price === null ? [] : [{ componentId: null, kind: 'LABOUR', name: s.text, reason: '', quantity: 1, unitPrice: s.price }]));
 
 export const saveEstimateInput = z.object({
   id: id.nullable(), bicycleId: id, diagnosis: text(4000, 5, 'Opisz wynik oględzin (co najmniej 5 znaków)'),
@@ -199,7 +201,9 @@ export const shopInfoSchema = z.object({
   services: z.array(z.object({ name: text(80), description: z.string().trim().max(300) })).max(30),
 });
 export type ShopInfo = z.infer<typeof shopInfoSchema>;
-export const shopSettingsSchema = z.object({ info: shopInfoSchema, loyalty: loyaltyRulesSchema, booking: bookingRulesSchema });
+/** Cennik dla serwisanta. Cena w groszach. */
+export const priceListSchema = z.array(z.object({ name: text(160, 2, 'Podaj nazwę usługi'), price: money })).max(200);
+export const shopSettingsSchema = z.object({ info: shopInfoSchema, prices: priceListSchema, loyalty: loyaltyRulesSchema, booking: bookingRulesSchema });
 export type ShopSettings = z.infer<typeof shopSettingsSchema>;
 /** Ustawienia początkowe. Marki i systemy podał właściciel, a kontakt i pakiety pochodzą ze strony alchimowiczbike.pl/serwis. Zmienia je panel „Serwis”. */
 export const DEFAULT_SETTINGS: ShopSettings = {
@@ -218,6 +222,8 @@ export const DEFAULT_SETTINGS: ShopSettings = {
       { name: 'Złożenie roweru', description: 'Składamy rower pod zamówienie.' },
     ],
   },
+  // Jedyna cena podana dotąd przez właściciela. Resztę wpisuje w panelu „Serwis”.
+  prices: [{ name: 'Odpowietrzanie hamulców', price: 8000 }],
   // Zasady podane przez właściciela: robocizna powyżej 250 zł albo części powyżej 500 zł, a za 8 pieczątek rabat 200 zł.
   loyalty: { enabled: true, stampsRequired: 8, reward: 'Rabat 200 zł', labourOver: 25000, partsOver: 50000 },
   booking: DEFAULT_BOOKING,

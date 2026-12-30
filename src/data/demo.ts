@@ -232,7 +232,8 @@ async function addWorkshop(s: Service, today: string, at: (iso: string) => void)
   const visit = (user: User, bicycleId: string, day: string, hour: string, service: string, note = '') => s.saveAppointment(user, { id: null, bicycleId, day, hour, service, note });
   await visit(tech, 'bic_road', open[0]!, slotsFor(DEFAULT_BOOKING, open[0]!)[1]!, 'Duży serwis', 'Sprawdzić luz sterów.');
   await visit(tech, 'bic_trek', open[1]!, slotsFor(DEFAULT_BOOKING, open[1]!)[0]!, 'Mały serwis');
-  await s.saveAppointment(tech, { id: null, bicycleId: null, guest: { name: 'Pan Marek', phone: '600 000 009', bike: 'Kross Level, czerwony' }, day: open[0]!, hour: slotsFor(DEFAULT_BOOKING, open[0]!)[4]!, service: 'Mały serwis', note: 'Dzwonił w sprawie hamulców.' });
+  const guest = await s.saveAppointment(tech, { id: null, bicycleId: null, guest: { name: 'Pan Marek', phone: '600 000 009', bike: 'Kross Level, czerwony' }, day: open[0]!, hour: slotsFor(DEFAULT_BOOKING, open[0]!)[4]!, service: 'Mały serwis', note: 'Dzwonił w sprawie hamulców.' });
+  await s.saveVisitPlan(tech, { id: guest.id, steps: [{ id: null, text: 'Odpowietrzanie hamulców', price: 8000 }, { id: null, text: 'Sprawdzić klocki', price: null }], estimate: false });
   await visit(PIOTR, 'bic_gravel', open[1]!, slotsFor(DEFAULT_BOOKING, open[1]!)[3]!, 'Mały serwis', 'Tylne koło znów bije.');
 }
 

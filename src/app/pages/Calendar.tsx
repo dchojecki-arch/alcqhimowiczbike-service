@@ -8,12 +8,14 @@ import { formatDate, formatDay, formatLongDay, formatMonth, localToday, plural }
 import { Icon } from '../../ui/Icon';
 import { EmptyNote, Field, Modal, QueryView } from '../../ui/primitives';
 import { useApp, useSave } from '../context';
+import { VisitPlan } from './VisitPlan';
 import { BikeSelect, Phone, ReceiveForm, Workshop } from './Cards';
 
 export function CalendarPage() { return useApp().can('workshop:manage') ? <Planner /> : <MyVisits />; }
 
 const TONE = { REQUESTED: 'wait', CONFIRMED: 'good', ARRIVED: 'good', CANCELLED: 'muted' } as const;
 const FAR = 400;
+const monthEnd = (first: string) => addDays(`${addDays(first, 31).slice(0, 7)}-01`, -1);
 
 /* ---- Serwisant: plan tygodnia ---- */
 
@@ -22,18 +24,28 @@ type Open = { kind: 'visit'; visit: AppointmentView } | { kind: 'book'; visit: A
 function Planner() {
   const { repository, overview, version, intent } = useApp();
   const today = localToday();
-  const [tab, setTab] = useState<'plan' | 'cards'>(intent === 'cards' ? 'cards' : 'plan');
-  const [monday, setMonday] = useState(() => addDays(today, -weekday(today)));
+  const [tab, setTab] = useState<'week' | 'month' | 'cards'>(intent === 'cards' ? 'cards' : 'week');
+  const thisMonday = addDays(today, -weekday(today));
+  const [monday, setMonday] = useState(thisMonday);
+  /** Dzień wybrany w widoku miesiąca. */
+  const [picked, setPicked] = useState(today);
   const [open, setOpen] = useState<Open>(() => (intent === 'book' ? { kind: 'book', visit: null, day: '', bicycleId: overview.bicycle.id } : null));
   const [receive, setReceive] = useState<{ bicycleId: string; visit: AppointmentView | null } | null>(() => (intent === 'receive' ? { bicycleId: overview.bicycle.id, visit: null } : null));
   const sunday = addDays(monday, 6);
-  const week = useQuery(`week/${monday}`, () => repository.listAppointments(monday, sunday), version);
+  const first = `${picked.slice(0, 7)}-01`, last = monthEnd(first);
+  const [from, to] = tab === 'month' ? [first, last] : [monday, sunday];
+  const visits = useQuery(`visits/${from}/${to}`, () => repository.listAppointments(from, to), version);
   const upcoming = useQuery('upcoming', () => repository.listAppointments(today, addDays(today, FAR)), version);
   const cards = useQuery('cards', () => repository.listServiceCards(), version);
   const settings = useQuery('settings', () => repository.getSettings(), version);
   const requests = upcoming.data?.filter((a) => a.status === 'REQUESTED') ?? [];
   const inside = cards.data?.filter((c) => c.status !== 'RELEASED') ?? [];
   const startReceive = (visit: AppointmentView | null) => { setOpen(null); setReceive({ bicycleId: visit?.bicycleId ?? '', visit }); };
+  const showDay = (d: string) => { setPicked(d); setMonday(addDays(d, -weekday(d))); };
+  const day = (rows: AppointmentView[], d: string, key: string) => (
+    <Day key={key} day={d} today={today} visits={rows.filter((a) => a.day === d && takesPlace(a))} pickups={inside.filter((c) => c.promisedOn === d)} closed={settings.data ? closedReason(settings.data.booking, d) : null} limit={settings.data?.booking.dailyLimit ?? null}
+      onVisit={(visit) => setOpen({ kind: 'visit', visit })} onAdd={() => setOpen({ kind: 'book', visit: null, day: d, bicycleId: '' })} onPickup={() => setTab('cards')} />
+  );
   return (
     <div className="page"><div className="page-inner wide">
       <header className="page-head"><div><h2>Kalendarz serwisu</h2></div>
@@ -41,24 +53,48 @@ function Planner() {
       </header>
       {receive ? <ReceiveForm key={receive.visit?.id ?? receive.bicycleId} bicycleId={receive.bicycleId} visit={receive.visit} onClose={(done) => { setReceive(null); if (done) setTab('cards'); }} /> : <>
       <div className="segmented" role="group" aria-label="Widok kalendarza">
-        <button type="button" aria-pressed={tab === 'plan'} onClick={() => setTab('plan')}>Plan tygodnia</button>
+        <button type="button" aria-pressed={tab === 'week'} onClick={() => setTab('week')}>Tydzień</button>
+        <button type="button" aria-pressed={tab === 'month'} onClick={() => setTab('month')}>Miesiąc</button>
         <button type="button" aria-pressed={tab === 'cards'} onClick={() => setTab('cards')}>W serwisie{inside.length > 0 && <span className="count">{inside.length}</span>}</button>
       </div>
       {tab === 'cards' ? <Workshop cards={cards} /> : <>
         {requests.length > 0 && <section className="card glass" aria-label="Prośby o termin"><h3>{plural(requests.length, 'prośba', 'prośby', 'próśb')} o termin</h3><ul className="visits">{requests.map((a) => <Request key={a.id} visit={a} onOpen={() => setOpen({ kind: 'visit', visit: a })} />)}</ul></section>}
-        <section className="stack-tight" aria-label="Plan tygodnia">
+        {tab === 'week' ? <section className="stack-tight" aria-label="Plan tygodnia">
           <div className="week-nav"><button type="button" className="icon-button" aria-label="Poprzedni tydzień" onClick={() => setMonday((m) => addDays(m, -7))}><Icon name="back" /></button><h3 aria-live="polite">{formatDate(monday)} – {formatDate(sunday)}</h3><button type="button" className="icon-button" aria-label="Następny tydzień" onClick={() => setMonday((m) => addDays(m, 7))}><Icon name="next" /></button>
-            {monday !== addDays(today, -weekday(today)) && <button type="button" className="button" onClick={() => setMonday(addDays(today, -weekday(today)))}>Dziś</button>}</div>
-          <QueryView query={week} lines={6}>{(rows) => <ol className="week">{WEEKDAYS.map((name, n) => { const day = addDays(monday, n); return (
-            <Day key={name} day={day} today={today} visits={rows.filter((a) => a.day === day && takesPlace(a))} pickups={inside.filter((c) => c.promisedOn === day)} closed={settings.data ? closedReason(settings.data.booking, day) : null} limit={settings.data?.booking.dailyLimit ?? null}
-              onVisit={(visit) => setOpen({ kind: 'visit', visit })} onAdd={() => setOpen({ kind: 'book', visit: null, day, bicycleId: '' })} onPickup={() => setTab('cards')} />
-          ); })}</ol>}</QueryView>
+            {monday !== thisMonday && <button type="button" className="button" onClick={() => setMonday(thisMonday)}>Dziś</button>}</div>
+          <QueryView query={visits} lines={6}>{(rows) => <ol className="week">{WEEKDAYS.map((name, n) => day(rows, addDays(monday, n), name))}</ol>}</QueryView>
+        </section> : <section className="stack-tight" aria-label="Plan miesiąca">
+          <div className="week-nav"><button type="button" className="icon-button" aria-label="Poprzedni miesiąc" onClick={() => showDay(`${addDays(first, -1).slice(0, 7)}-01`)}><Icon name="back" /></button><h3 aria-live="polite">{formatMonth(first)}</h3><button type="button" className="icon-button" aria-label="Następny miesiąc" onClick={() => showDay(addDays(last, 1))}><Icon name="next" /></button>
+            {picked.slice(0, 7) !== today.slice(0, 7) && <button type="button" className="button" onClick={() => showDay(today)}>Dziś</button>}</div>
+          <QueryView query={visits} lines={6}>{(rows) => <>
+            <div className="month-plan">{WEEKDAYS.map((n) => <span key={n} className="muted" aria-hidden="true">{n.slice(0, 2)}</span>)}
+              {Array.from({ length: Number(last.slice(8)) }, (_, n) => { const d = addDays(first, n); return <MonthDay key={d} day={d} today={today} picked={d === picked} column={n === 0 ? weekday(d) + 1 : undefined} visits={rows.filter((a) => a.day === d && takesPlace(a))} closed={settings.data ? closedReason(settings.data.booking, d) : null} onPick={() => setPicked(d)} />; })}</div>
+            <ol className="week picked-day">{day(rows, picked, picked)}</ol>
+          </>}</QueryView>
+        </section>}
+        <section className="card glass" aria-label="Nadchodzące serwisy"><h3>Nadchodzące serwisy w tym tygodniu</h3>
+          <QueryView query={upcoming} lines={3}>{(rows) => { const list = rows.filter((a) => a.day <= addDays(thisMonday, 6) && isUpcoming(a, today)); return list.length
+            ? <ul className="visits">{list.map((a) => <li key={a.id}><div><p className="item-name">{a.day === today ? 'Dziś' : formatDay(a.day)}, {a.hour}</p><p>{a.customerName}, {a.bikeLabel}</p><p className="muted">{a.service}{a.status === 'REQUESTED' && '. Czeka na potwierdzenie'}</p></div><div className="row wrap">{a.customerPhone && <Phone value={a.customerPhone} />}<button type="button" className="button" aria-label={`Otwórz wizytę: ${a.customerName}, ${formatDay(a.day)}, ${a.hour}`} onClick={() => setOpen({ kind: 'visit', visit: a })}>Otwórz</button></div></li>)}</ul>
+            : <p className="muted">Do końca tygodnia nie ma już zapisanych serwisów.</p>; }}</QueryView>
         </section>
       </>}
       </>}
-      {open?.kind === 'visit' && <Visit visit={open.visit} onClose={() => setOpen(null)} onMove={() => setOpen({ kind: 'book', visit: open.visit, day: open.visit.day, bicycleId: open.visit.bicycleId ?? '' })} onReceive={() => startReceive(open.visit)} />}
-      {open?.kind === 'book' && <Booking {...open} onClose={(day) => { setOpen(null); if (day) setMonday(addDays(day, -weekday(day))); }} />}
+      {open?.kind === 'visit' && <Visit visit={open.visit} onClose={() => setOpen(null)} onMove={(visit) => setOpen({ kind: 'book', visit, day: visit.day, bicycleId: visit.bicycleId ?? '' })} onReceive={startReceive} />}
+      {open?.kind === 'book' && <Booking {...open} onClose={(day) => { setOpen(null); if (day) showDay(day); }} />}
     </div></div>
+  );
+}
+
+/** Na telefonie dzień pokazuje tylko liczbę wizyt, a szczegóły są pod siatką. */
+function MonthDay({ day, today, picked, column, visits, closed, onPick }: { day: string; today: string; picked: boolean; column?: number; visits: AppointmentView[]; closed: string | null; onPick: () => void }) {
+  return (
+    <button type="button" className="month-day" style={column ? { gridColumnStart: column } : undefined} data-today={day === today || undefined} data-closed={closed ? true : undefined} aria-pressed={picked} onClick={onPick}>
+      <span className="sr-only">{`${formatLongDay(day)}${visits.length ? `, ${plural(visits.length, 'wizyta', 'wizyty', 'wizyt')}` : ''}${closed ? `, ${closed}` : ''}`}</span>
+      <strong aria-hidden="true">{Number(day.slice(8))}</strong>
+      {visits.length > 0 && <span className="month-count" aria-hidden="true">{visits.length}</span>}
+      {visits.slice(0, 3).map((a) => <span key={a.id} className="month-visit" aria-hidden="true" data-status={a.status}>{a.hour} {a.customerName}</span>)}
+      {visits.length > 3 && <span className="month-visit more" aria-hidden="true">i jeszcze {visits.length - 3}</span>}
+    </button>
   );
 }
 
@@ -86,7 +122,9 @@ function Request({ visit: a, onOpen }: { visit: AppointmentView; onOpen: () => v
   );
 }
 
-function Visit({ visit: a, onClose, onMove, onReceive }: { visit: AppointmentView; onClose: () => void; onMove: () => void; onReceive: () => void }) {
+function Visit({ visit, onClose, onMove, onReceive }: { visit: AppointmentView; onClose: () => void; onMove: (a: AppointmentView) => void; onReceive: (a: AppointmentView) => void }) {
+  const [a, setVisit] = useState(visit);
+  const [planning, setPlanning] = useState(false);
   const { repository, open } = useApp();
   const { busy, errors, save } = useSave();
   const [cancel, setCancel] = useState(false);
@@ -96,10 +134,11 @@ function Visit({ visit: a, onClose, onMove, onReceive }: { visit: AppointmentVie
       <div className="card-head"><div><h2>{a.bikeLabel}</h2><p className="muted">{formatLongDay(a.day)}, {a.hour}</p></div><span className="tag" data-tone={TONE[a.status]}>{APPOINTMENT_LABELS[a.status]}</span></div>
       <dl className="facts"><div><dt>Klient</dt><dd>{a.customerName}{a.guest && <small className="muted"> (bez konta)</small>}</dd></div><div><dt>Telefon</dt><dd><Phone value={a.customerPhone} /></dd></div><div><dt>Usługa</dt><dd>{a.service}</dd></div>{a.note && <div><dt>Uwagi</dt><dd className="prewrap">{a.note}</dd></div>}</dl>
       {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
-      {cancel ? <CancelForm visit={a} onBack={() => setCancel(false)} onDone={onClose} /> : <div className="row wrap">
+      {!cancel && <VisitPlan visit={a} onChange={setVisit} onEditing={setPlanning} />}
+      {planning ? null : cancel ? <CancelForm visit={a} onBack={() => setCancel(false)} onDone={onClose} /> : <div className="row wrap">
         {a.status === 'REQUESTED' && !past && <button type="button" className="button button-primary" disabled={busy} onClick={() => void save(() => repository.saveAppointment(confirmInput(a)), 'Termin potwierdzony. Klient dostał powiadomienie.').then((r) => { if (r) onClose(); })}><Icon name="check" />Potwierdź</button>}
-        {live && <button type="button" className={`button${a.status === 'CONFIRMED' ? ' button-primary' : ''}`} onClick={onReceive}><Icon name="wrench" />Przyjmij rower</button>}
-        {live && <button type="button" className="button" onClick={onMove}><Icon name="edit" />Zmień termin</button>}
+        {live && <button type="button" className={`button${a.status === 'CONFIRMED' ? ' button-primary' : ''}`} onClick={() => onReceive(a)}><Icon name="wrench" />Przyjmij rower</button>}
+        {live && <button type="button" className="button" onClick={() => onMove(a)}><Icon name="edit" />Zmień termin</button>}
         {live && <button type="button" className="button" onClick={() => setCancel(true)}>Odwołaj</button>}
         {a.bicycleId && <button type="button" className="button" onClick={() => open('clients', { bicycleId: a.bicycleId! })}><Icon name="user" />Klient</button>}
         <button type="button" className="button" onClick={onClose}>Zamknij</button>

@@ -9,6 +9,7 @@ import { needsAction } from '../domain/status';
 import { isUpcoming } from '../domain/workshop';
 import { revokeSessions } from './auth';
 import { ServiceError } from './errors';
+import { insertDraft } from './estimates';
 import { bikeLabel as label, invalid, parse, plDate, readSettings, type Guards } from './guards';
 import { hashPassword, newBikeNumber, newCustomerNumber, newPassword, normalizeCustomerNumber } from './passwords';
 import type { Store } from './store';
@@ -28,7 +29,6 @@ export interface ShopContext { store: Store; now: () => Date; newId: () => strin
 export function createShopService({ store, now, newId, guards, passwordIterations }: ShopContext) {
   const { requirePermission, bicycleFor, audit, notify, today, channels } = guards;
   const settings = (db: Store = store): Promise<ShopSettings> => readSettings(db);
-  const year = () => today().slice(0, 4);
   const blankPart = (bicycleId: string, componentRegistryId: string): BicycleComponent => ({ id: newId(), bicycleId, componentRegistryId, manufacturer: null, model: null, catalogNumber: null, serialNumber: null, installationDate: null, mileageAtInstallation: null, status: 'UNKNOWN', specifications: {} });
   /** Dopóki rower nie ma historii, zmiana rodzaju niczego nie zafałszuje. */
   const isUntouched = async (db: Store, bicycleId: string) => (await Promise.all((['history', 'photos', 'issues', 'recommendations', 'estimates', 'serviceCards'] as const).map((t) => db.find(t, { bicycleId })))).every((rows) => rows.length === 0);
@@ -123,12 +123,7 @@ export function createShopService({ store, now, newId, guards, passwordIteration
           mustBe(e, 'DRAFT');
           return change(tx, e, facts);
         }
-        const prefix = `K/${year()}/`;
-        const next = Math.max(0, ...(await tx.find('estimates', {})).filter((x) => x.number.startsWith(prefix)).map((x) => Number(x.number.slice(prefix.length)))) + 1;
-        const e: Estimate = { id: newId(), bicycleId: input.bicycleId, number: `${prefix}${String(next).padStart(4, '0')}`, status: 'DRAFT', revision: 0, serviceOrderId: null, createdAt: now().toISOString(), sentAt: null, decidedAt: null, decisionNote: null, completedAt: null, ...facts };
-        await tx.insert('estimates', e);
-        await audit(tx, user, 'estimate.create', 'estimates', e.id, e.number);
-        return e;
+        return insertDraft(tx, user, { guards, now, newId }, { bicycleId: input.bicycleId, diagnosis: input.diagnosis, items: input.items, validUntil: input.validUntil });
       });
     },
     async sendEstimate(user: User, raw: unknown): Promise<Estimate> {

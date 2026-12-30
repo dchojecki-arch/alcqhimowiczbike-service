@@ -50,6 +50,7 @@ function fromCall(call: Call): BikeRepository {
     listBookingDays: () => call('listBookingDays'),
     listAppointments: (from, to) => call('listAppointments', { from, to }),
     saveAppointment: (i) => call('saveAppointment', {}, i),
+    saveVisitPlan: (i) => call('saveVisitPlan', {}, i),
     cancelAppointment: (i) => call('cancelAppointment', {}, i),
     listServiceCards: () => call('listServiceCards'),
     listRepairs: () => call('listRepairs'),

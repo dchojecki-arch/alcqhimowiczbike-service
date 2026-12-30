@@ -126,6 +126,74 @@ test('szybki zapis przez telefon bez konta, a przy przyjęciu nowy klient', asyn
   await expect(page.getByRole('article', { name: 'Karta S/2026/0004' })).toContainText('Giant Escape');
 });
 
+test('kroki i kosztorys w zapisanej wizycie, cennik w ustawieniach', async ({ page }) => {
+  await open(page, `${technician}#serwis`, false);
+  const list = page.getByRole('region', { name: 'Cennik' });
+  await list.getByRole('button', { name: 'Dodaj do cennika' }).click();
+  const added = list.getByRole('group', { name: 'Pozycja cennika 2' });
+  await added.getByLabel('Nazwa').fill('Centrowanie koła');
+  await page.getByRole('button', { name: 'Zapisz ustawienia' }).click();
+  await expect(added.getByText('Na przykład 80')).toBeVisible();
+  await added.getByLabel('Cena (zł)').fill('49,50');
+  await page.getByRole('button', { name: 'Zapisz ustawienia' }).click();
+  await expect(page.getByText('Ustawienia zapisane.')).toBeVisible();
+
+  await view(page, 'Kalendarz');
+  const visit = page.getByRole('dialog', { name: 'Wizyta' }), plan = visit.getByRole('region', { name: 'Kroki i kosztorys' }), form = visit.getByRole('form', { name: 'Kroki i kosztorys' });
+  await page.locator('.visit', { hasText: 'Pan Marek' }).click();
+  await expect(plan).toContainText('80,00');
+  await plan.getByRole('button', { name: 'Edytuj kroki' }).click();
+  await form.getByLabel('Dodaj usługę z cennika').selectOption({ label: 'Centrowanie koła, 49,50 zł' });
+  await expect(form.locator('.total')).toContainText('129,50');
+  await form.getByLabel('Krok 2', { exact: true }).fill('Wymienić klocki');
+  await form.getByLabel('Cena (zł)').nth(1).fill('abc');
+  await form.getByRole('button', { name: 'Zapisz kroki' }).click();
+  await expect(form.getByText('Popraw zaznaczone pola.')).toBeVisible();
+  await form.getByLabel('Cena (zł)').nth(1).fill('20');
+  await form.getByRole('button', { name: 'Zapisz kroki' }).click();
+  await expect(plan).toContainText('149,50');
+  await expect(plan.getByRole('button', { name: 'Kosztorys dla klienta' })).toHaveCount(0);
+  const [file] = await Promise.all([page.waitForEvent('download'), plan.getByRole('button', { name: 'Kosztorys PDF' }).click()]);
+  expect(file.suggestedFilename()).toMatch(/^kosztorys-.*\.pdf$/);
+  await visit.getByRole('button', { name: 'Zamknij' }).click();
+
+  await page.locator('.visit', { hasText: 'Demo Road Disc' }).click();
+  await plan.getByRole('button', { name: 'Dodaj kroki' }).click();
+  await form.getByLabel('Dodaj usługę z cennika').selectOption({ index: 1 });
+  await form.getByRole('button', { name: 'Zapisz kroki' }).click();
+  await plan.getByRole('button', { name: 'Kosztorys dla klienta' }).click();
+  await expect(plan).toContainText(/Kosztorys K\/2026\/\d{4}: szkic/);
+  await plan.getByRole('button', { name: 'Otwórz kosztorys' }).click();
+  await expect(page.locator('.estimate', { hasText: 'Odpowietrzanie hamulców' })).toContainText('Szkic');
+});
+
+test('widok miesiąca, tydzień i lista nadchodzących serwisów', async ({ page }) => {
+  await open(page, `${technician}#kalendarz`, false);
+  const soon = page.getByRole('region', { name: 'Nadchodzące serwisy' });
+  await expect(soon.getByRole('listitem').first()).toContainText('Piotr Kowalczyk');
+  await expect(soon).toContainText('Pan Marek');
+  await page.getByRole('button', { name: 'Miesiąc', exact: true }).click();
+  const month = page.getByRole('region', { name: 'Plan miesiąca' });
+  await expect(month.getByRole('heading', { name: 'grudzień 2026' })).toBeVisible();
+  await month.getByRole('button', { name: /^wtorek, 29 grudnia, 2 wizyty/ }).click();
+  await month.locator('.visit', { hasText: 'Pan Marek' }).click();
+  await page.getByRole('dialog', { name: 'Wizyta' }).getByRole('button', { name: 'Zamknij' }).click();
+  await month.getByRole('button', { name: 'Następny miesiąc' }).click();
+  await expect(month.getByRole('heading', { name: 'styczeń 2027' })).toBeVisible();
+  await month.getByRole('button', { name: /^czwartek, 7 stycznia/ }).click();
+  await month.getByRole('button', { name: 'Zapisz klienta, czwartek, 7 stycznia' }).click();
+  const form = page.getByRole('dialog', { name: 'Zapis na serwis' });
+  await form.getByLabel('Imię lub nazwisko').fill('Pani Ola');
+  await form.getByLabel('Usługa').selectOption('Mały serwis');
+  await form.getByLabel('Godzina').fill('10:00');
+  await form.getByRole('button', { name: 'Zapisz wizytę' }).click();
+  await expect(month.getByRole('button', { name: /^czwartek, 7 stycznia, 1 wizyta/ })).toBeVisible();
+  // Lista pokazuje zawsze bieżący tydzień, niezależnie od oglądanego miesiąca.
+  await expect(soon).not.toContainText('Pani Ola');
+  await soon.getByRole('button', { name: /^Otwórz wizytę: Pan Marek/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Wizyta' })).toContainText('Kross Level');
+});
+
 test('klienci: wyszukiwanie, edycja danych i roweru, skróty do pracy', async ({ page }) => {
   await open(page, `${technician}#klienci`, false);
   await page.getByLabel('Szukaj').fill('KOWALCZYK');

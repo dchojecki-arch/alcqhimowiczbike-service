@@ -1,6 +1,6 @@
 /** Praca warsztatu: zapisy na serwis, kalendarz i karta serwisowa. */
 import { z } from 'zod';
-import { id, isoDate, mileage, phone, timestamp } from './entities';
+import { id, isoDate, mileage, money, phone, timestamp } from './entities';
 
 /** Serwis działa w jednym miejscu, więc dzień i godzina zawsze oznaczają czas w Polsce. */
 export const SHOP_TIME_ZONE = 'Europe/Warsaw';
@@ -68,16 +68,22 @@ export const APPOINTMENT_LABELS: Record<AppointmentStatus, string> = { REQUESTED
 /** Osoba zapisana na szybko, na przykład przez telefon. Nie ma konta ani roweru w bazie. */
 export const guestSchema = z.object({ name: z.string(), phone: z.string().nullable(), bike: z.string() });
 export type Guest = z.infer<typeof guestSchema>;
+/** Krok bez ceny jest tylko pracą do wykonania i nie wchodzi do kosztorysu. Cena w groszach. */
+export const visitStepSchema = z.object({ id, text: z.string(), price: money.nullable() });
+export type VisitStep = z.infer<typeof visitStepSchema>;
 /** Wizyta ma zawsze albo rower z bazy, albo dane osoby bez konta. */
 export const appointmentSchema = z.object({
   id, bicycleId: id.nullable(), guest: guestSchema.nullable(), service: z.string(), note: z.string(), day: isoDate, hour, status: z.enum(APPOINTMENT_STATUSES),
   /** Powód odwołania. */
   reason: z.string().nullable(), createdById: id, createdAt: timestamp,
+  /** Widzi je tylko serwis. Starsze wizyty mają null. */
+  steps: z.array(visitStepSchema).nullable(), estimateId: id.nullable(),
 });
 export type Appointment = z.infer<typeof appointmentSchema>;
 export const takesPlace = (a: Pick<Appointment, 'status'>) => a.status !== 'CANCELLED';
 export const isUpcoming = (a: Pick<Appointment, 'status' | 'day'>, today: string) => a.day >= today && (a.status === 'REQUESTED' || a.status === 'CONFIRMED');
-export const appointmentViewSchema = appointmentSchema.extend({ bikeLabel: z.string(), customerName: z.string(), customerPhone: z.string().nullable() });
+export const ESTIMATE_STATUSES = ['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED', 'COMPLETED'] as const;
+export const appointmentViewSchema = appointmentSchema.extend({ bikeLabel: z.string(), customerName: z.string(), customerPhone: z.string().nullable(), estimate: z.object({ number: z.string(), status: z.enum(ESTIMATE_STATUSES) }).nullable() });
 export type AppointmentView = z.infer<typeof appointmentViewSchema>;
 export const bookingDaySchema = z.object({ day: isoDate, hours: z.array(z.string()), free: z.number().int() });
 export type BookingDay = z.infer<typeof bookingDaySchema>;
@@ -90,6 +96,12 @@ export const saveAppointmentInput = z.object({
 export type SaveAppointmentInput = z.input<typeof saveAppointmentInput>;
 export const cancelAppointmentInput = z.object({ id, reason: z.string().trim().max(300) });
 export type CancelAppointmentInput = z.infer<typeof cancelAppointmentInput>;
+export const saveVisitPlanInput = z.object({
+  id, steps: z.array(z.object({ id: id.nullable(), text: z.string().trim().min(2, 'Opisz krok').max(160, 'Najwyżej 160 znaków'), price: money.nullable() })).max(40, 'Najwyżej 40 kroków'),
+  /** Utwórz szkic kosztorysu dla klienta z konta. */
+  estimate: z.boolean(),
+});
+export type SaveVisitPlanInput = z.infer<typeof saveVisitPlanInput>;
 export const periodInput = z.object({ from: isoDate, to: isoDate });
 
 /* ---- Karta serwisowa ---- */
