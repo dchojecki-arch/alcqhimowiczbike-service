@@ -4,3 +4,4 @@ dist
 test-results
 playwright-report
 dist-base44
+dist-mini-demo

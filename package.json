@@ -13,6 +13,7 @@
     "models": "tsx scripts/models/generate.ts",
     "models:photos": "node scripts/models/photos.mjs",
     "konto": "tsx server/createTechnician.ts",
+    "build:mini": "vite build --config mini-demo/vite.config.ts",
     "dev:http": "VITE_DATA_MODE=http vite"
   },
   "dependencies": {
