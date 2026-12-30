@@ -42,6 +42,10 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
   await expect(page.getByText('Dane do wypróbowania')).toHaveCount(0);
   await shot('1-start');
   await page.getByRole('button', { name: 'Wejście właściciela serwisu' }).click();
+  await expect(page.getByRole('heading', { name: 'Wejście właściciela' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Zaloguj się numerem klienta' })).toBeVisible();
+  await shot('1-wlasciciel');
+  await page.getByRole('button', { name: 'Kontynuuj z Google' }).click();
   await expect(page.getByRole('heading', { name: 'Klienci i rowery' }).or(stage(page))).toBeVisible();
   expect(page.url()).not.toContain('access_token');
   await shot('2-klienci');
@@ -116,8 +120,18 @@ test('podgląd, który blokuje ciasteczka: właściciel wchodzi, pracuje i wycho
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Wejście właściciela serwisu' }).click();
+  await page.getByLabel('E-mail').fill('wlasciciel@example.com');
+  await page.getByLabel('Hasło').fill('dobre-haslo');
+  await page.getByRole('button', { name: 'Zaloguj się', exact: true }).click();
   await addCustomer(page, 'Bez Ciasteczek', 'Test');
   expect(await page.context().cookies()).toEqual([]);
   await signOut(page);
   expect((await request.post(`${API}/auth/owner`, { data: {} })).status()).toBe(405);
+});
+
+test('strony konta właściciela istnieją', async ({ page }) => {
+  for (const [path, title] of [['/login', 'Wejście właściciela'], ['/register', 'Create your account'], ['/forgot-password', 'Nowe hasło właściciela'], ['/reset-password', 'Nieprawidłowy odnośnik'], ['/mfa', 'Welcome to']] as const) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  }
 });
