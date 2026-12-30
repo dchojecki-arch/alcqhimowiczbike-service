@@ -61,7 +61,7 @@ for (const [, f] of css.matchAll(/\.\/(files\/[\w-]+\.woff2)/g)) await put(`src/
 async function patch(path: string, changes: [from: string, to: string][]) {
   let s = await readFile(join(out, path), 'utf8').catch(() => null);
   if (s === null) return;
-  for (const [from, to] of changes) { if (s.includes(to)) continue; if (!s.includes(from)) throw new Error(`${path}: szablon nie zawiera „${from}”`); s = s.replaceAll(from, to); }
+  for (const [from, to] of changes) { if (s.includes(to)) continue; if (!s.includes(from)) throw new Error(`${path}: szablon nie zawiera „${from}”`); s = s.replace(from, to); }
   await put(path, s);
 }
 await patch('src/routes/__root.jsx', [
@@ -70,34 +70,5 @@ await patch('src/routes/__root.jsx', [
   ['{ title: "Base44 App" }', '{ title: "Alchimowicz BIKE" }'],
   ['A full-stack Base44 app built with TanStack Start.', 'Aplikacja serwisu rowerowego Alchimowicz BIKE.'],
   ['links: [\n      { rel: "stylesheet", href: appCss },\n    ],', '// The app itself has its own stylesheet (src/ui/styles.css); Tailwind\'s reset would change its look.\n    links: matches.some((m) => m.routeId === "/") ? [] : [{ rel: "stylesheet", href: appCss }],'],
-]);
-/** Strony logowania właściciela pochodzą z szablonu. Zmieniamy tylko napisy i odnośnik dla klientów, którzy trafią tu przez pomyłkę. */
-const FIELD: [string, string][] = [['placeholder="you@example.com"', 'placeholder="adres@przyklad.pl"']];
-await patch('src/components/auth/parts.jsx', [
-  ['"Unable to sign in with Google"', '"Nie udało się zalogować przez Google"'], ['Continue with Google', 'Kontynuuj z Google'], ['text-muted-foreground">or</span>', 'text-muted-foreground">lub</span>'],
-]);
-await patch('src/components/auth/LoginPage.jsx', [
-  ...FIELD,
-  ['title="Welcome back" subtitle="Log in to your account"', 'title="Wejście właściciela" subtitle="Zaloguj się kontem Base44, na którym działa ta aplikacja"'],
-  ['title="Welcome" subtitle="Sign in or create your account"', 'title="Wejście właściciela" subtitle="Zaloguj się kontem Base44, które prowadzi tę aplikację"'],
-  ['"Invalid email or password"', '"Nieprawidłowy e-mail lub hasło"'],
-  ['"Something went wrong. Try again."', '"Coś poszło nie tak. Spróbuj ponownie."'],
-  ['"Too many attempts. Wait a minute and try again."', '"Za dużo prób. Odczekaj minutę i spróbuj ponownie."'],
-  ['htmlFor="login-email">Email<', 'htmlFor="login-email">E-mail<'], ['htmlFor="login-password">Password<', 'htmlFor="login-password">Hasło<'],
-  ['Forgot password?', 'Nie pamiętasz hasła?'], ['busyLabel="Logging in..."', 'busyLabel="Loguję..."'], ['>\n          Log in\n', '>\n          Zaloguj się\n'],
-  ['Don\'t have an account?', 'Jesteś klientem serwisu?'], ['<AuthLink to="/register" returnTo={returnTo}>', '<AuthLink to="/">'], ['Create one', 'Zaloguj się numerem klienta'],
-]);
-await patch('src/components/auth/ForgotPasswordPage.jsx', [
-  ...FIELD,
-  ['title="Reset password" subtitle="We\'ll send you a link to reset it"', 'title="Nowe hasło właściciela" subtitle="Wyślemy odnośnik do ustawienia hasła"'],
-  ['If an account exists with that email, you\'ll receive a password reset link shortly.', 'Jeśli konto z tym adresem istnieje, za chwilę dostaniesz wiadomość z odnośnikiem.'],
-  ['>Email address<', '>Adres e-mail<'], ['busyLabel="Sending..."', 'busyLabel="Wysyłam..."'], ['Send reset link', 'Wyślij odnośnik'], ['Back to log in', 'Wróć do logowania'],
-]);
-await patch('src/components/auth/ResetPasswordPage.jsx', [
-  ['title="Invalid reset link"', 'title="Nieprawidłowy odnośnik"'], ['subtitle="This password reset link is missing or invalid"', 'subtitle="Odnośnik jest niepełny albo stracił ważność"'],
-  ['Request a new link', 'Poproś o nowy odnośnik'], ['The link you used appears to be incomplete. Please request a new password reset email.', 'Poproś o nową wiadomość i otwórz odnośnik jeszcze raz.'],
-  ['title="Password updated" subtitle="You can sign in with your new password"', 'title="Hasło zmienione" subtitle="Możesz zalogować się nowym hasłem"'], ['Continue to sign in', 'Przejdź do logowania'],
-  ['title="New password" subtitle="Enter your new password below"', 'title="Nowe hasło" subtitle="Wpisz nowe hasło dwa razy"'], ['>New password<', '>Nowe hasło<'], ['>Confirm password<', '>Powtórz hasło<'],
-  ['"Passwords do not match"', '"Hasła nie są takie same"'], ['"Failed to reset password"', '"Nie udało się zmienić hasła"'], ['busyLabel="Resetting..."', 'busyLabel="Zapisuję..."'], ['>\n          Reset password\n', '>\n          Zapisz hasło\n'],
 ]);
 console.log(`Zapisano ${target.size} plików w ${out}`);

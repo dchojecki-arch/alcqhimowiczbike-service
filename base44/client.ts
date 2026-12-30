@@ -1,11 +1,7 @@
 import { httpBackend, type AppBackend } from '../src/app/backend';
-import { OWNER_RETURN } from '../src/app/Landing';
-import { ServiceError } from '../src/backend/errors';
 import { request } from '../src/data/repositories';
 import type { Call, CallResult } from './server';
 
-/** Logowanie Base44 służy tylko właścicielowi. Klienci i serwisanci mają numery, loginy i hasła z serwisu. */
-export interface PlatformLogin { token(): string | null; redirect(returnTo: string): void }
 /** Funkcja serwerowa `serwis` z projektu Base44. Token Base44 dołącza do niej szablon. */
 export type ServerCall = (call: Call) => Promise<Omit<CallResult, 'cookie'>>;
 
@@ -38,19 +34,12 @@ export function serverFetch(baseUrl: string, call: ServerCall): typeof fetch {
   };
 }
 
-export function base44Backend(baseUrl: string, platform: PlatformLogin, call: ServerCall): AppBackend {
+/**
+ * Wszyscy logują się loginem albo numerem i hasłem z serwisu. Wejście bez hasła widzi tylko właściciel w edytorze Base44,
+ * bo tam platforma już go zalogowała. To droga awaryjna, gdy zapomni hasła. Uprawnienia i tak sprawdza serwer.
+ */
+export function base44Backend(baseUrl: string, call: ServerCall, ownerSignedIn: boolean): AppBackend {
   const fetchImpl = serverFetch(baseUrl, call), backend = httpBackend(baseUrl, fetchImpl);
-  /** Strona właśnie znika, więc obietnica nigdy się nie kończy, a przycisk pozostaje zajęty. */
-  const leave = () => { platform.redirect(`/?${OWNER_RETURN}=1`); return new Promise<never>(() => {}); };
-  return {
-    ...backend,
-    account: {
-      ...backend.account,
-      async ownerLogin() {
-        if (!platform.token()) return leave();
-        try { await request(fetchImpl, `${baseUrl}/auth/owner`, 'POST'); }
-        catch (e) { if (e instanceof ServiceError && e.code === 'UNAUTHENTICATED') return leave(); throw e; }
-      },
-    },
-  };
+  if (!ownerSignedIn) return backend;
+  return { ...backend, account: { ...backend.account, async ownerLogin() { await request(fetchImpl, `${baseUrl}/auth/owner`, 'POST'); } } };
 }

@@ -42,7 +42,7 @@ npx tsx base44/build.ts <katalog projektu Base44>   # składa kod JavaScript, en
 
 Potem w katalogu projektu trzeba wykonać `npm install`, `npm run lint` i `npm run build`. Pierwszy składany projekt potrzebuje pakietów `three@^0.187 gsap @react-three/fiber @react-three/drei @react-three/postprocessing postprocessing zustand pdf-lib @pdf-lib/fontkit three-mesh-bvh`.
 
-- Właściciel wchodzi przyciskiem „Wejście właściciela serwisu” na konto Base44 z rolą administratora. Konta serwisantów zakłada w widoku Serwis.
+- Właściciel i serwisanci logują się w tym samym formularzu co klienci, swoim loginem i hasłem. Przycisk „Wejście właściciela serwisu” widać tylko w edytorze Base44, gdzie właściciel jest już zalogowany. Służy do odzyskania dostępu. Konta serwisantów powstają w widoku Serwis.
 - Przełącznik „Dane demo” pokazuje zmyślony serwis w pamięci przeglądarki. Nie wysyła niczego do bazy.
 - `BASE44_DIR=<katalog> npx playwright test -c playwright.base44.config.ts` sprawdza zbudowany projekt. Platformę zastępuje wtedy `base44/platform.ts`, bez dostępu do konta.
 

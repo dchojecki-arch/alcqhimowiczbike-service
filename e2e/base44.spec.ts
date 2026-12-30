@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { hashPassword } from '../src/backend/passwords';
 import { pick, stage } from './helpers';
 
 /** Wersja dla Base44: zbudowany projekt działa w środowisku Workers, a platformę zastępuje base44/platform.ts. */
@@ -37,17 +38,18 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
   page.on('pageerror', (e) => errors.push(e.message));
   const shot = (n: string) => page.screenshot({ path: `test-results/base44-${phone ? 'telefon' : 'komputer'}-${n}.png` });
 
+  // Konto admina zakładamy tak jak w prawdziwym projekcie: skrót hasła wpisany wprost do bazy.
+  const admin = { login: `admin-${tag.toLowerCase()}`, password: 'haslo-admina-testowe' }, key = `usr_admin_${tag}`, api = 'http://localhost:4174/api/apps/6b3401a0a11ff5148ef614cd/entities', headers = { authorization: 'Bearer wlasciciel' };
+  await context.request.post(`${api}/Account/bulk`, { headers, data: [{ key, name: 'Admin', role: 'technician' }] });
+  await context.request.post(`${api}/Credential/bulk`, { headers, data: [{ key, login: admin.login, passwordHash: await hashPassword(admin.password), changedAt: new Date().toISOString() }] });
+
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Zaloguj się' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /właściciela|Google/ })).toHaveCount(0);
   await expect(page.getByText('Dane do wypróbowania')).toHaveCount(0);
   await shot('1-start');
-  await page.getByRole('button', { name: 'Wejście właściciela serwisu' }).click();
-  await expect(page.getByRole('heading', { name: 'Wejście właściciela' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Zaloguj się numerem klienta' })).toBeVisible();
-  await shot('1-wlasciciel');
-  await page.getByRole('button', { name: 'Kontynuuj z Google' }).click();
+  await signIn(page, admin.login.toUpperCase(), admin.password);
   await expect(page.getByRole('heading', { name: 'Klienci i rowery' }).or(stage(page))).toBeVisible();
-  expect(page.url()).not.toContain('access_token');
   await shot('2-klienci');
 
   const anna = await addCustomer(page, `Ewa Pierwsza ${tag}`, 'Scarp'), piotr = await addCustomer(page, `Adam Drugi ${tag}`, 'Chicago');
@@ -118,20 +120,11 @@ test('podgląd, który blokuje ciasteczka: właściciel wchodzi, pracuje i wycho
     const r = await fetch(q.url(), { method: 'POST', headers, body: q.postData() });
     await route.fulfill({ status: r.status, headers: { 'content-type': r.headers.get('content-type')!, 'x-tss-serialized': r.headers.get('x-tss-serialized') ?? '' }, body: await r.text() });
   });
-  await page.goto('/');
+  // W edytorze Base44 właściciel jest już zalogowany.
+  await page.goto('/?access_token=wlasciciel');
   await page.getByRole('button', { name: 'Wejście właściciela serwisu' }).click();
-  await page.getByLabel('E-mail').fill('wlasciciel@example.com');
-  await page.getByLabel('Hasło').fill('dobre-haslo');
-  await page.getByRole('button', { name: 'Zaloguj się', exact: true }).click();
   await addCustomer(page, 'Bez Ciasteczek', 'Test');
   expect(await page.context().cookies()).toEqual([]);
   await signOut(page);
   expect((await request.post(`${API}/auth/owner`, { data: {} })).status()).toBe(405);
-});
-
-test('strony konta właściciela istnieją', async ({ page }) => {
-  for (const [path, title] of [['/login', 'Wejście właściciela'], ['/register', 'Create your account'], ['/forgot-password', 'Nowe hasło właściciela'], ['/reset-password', 'Nieprawidłowy odnośnik'], ['/mfa', 'Welcome to']] as const) {
-    await page.goto(path);
-    await expect(page.getByRole('heading', { name: title })).toBeVisible();
-  }
 });

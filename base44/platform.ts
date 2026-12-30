@@ -11,7 +11,6 @@ const { entities, calls } = fakeEntities({ latency });
 /** Konta Base44: właściciel aplikacji i przypadkowa zalogowana osoba. */
 const PEOPLE: Record<string, object> = { wlasciciel: { id: 'u1', role: 'admin', full_name: 'Jan Testowy' }, obcy: { id: 'u2', role: 'user', full_name: 'Ktoś Obcy' } };
 const files = new Map<string, Uint8Array<ArrayBuffer>>();
-let person = 'wlasciciel';
 
 const body = async (r: IncomingMessage) => { const parts: Buffer[] = []; for await (const c of r) parts.push(c as Buffer); return Buffer.concat(parts); };
 const send = (res: ServerResponse, value: unknown, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value ?? null)); };
@@ -19,10 +18,6 @@ const send = (res: ServerResponse, value: unknown, status = 200) => { res.writeH
 async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
   const token = req.headers.authorization?.replace('Bearer ', '');
   if (url.pathname.endsWith('/entities/User/me')) return PEOPLE[token ?? ''] ? send(res, PEOPLE[token!]) : send(res, { message: 'Unauthorized' }, 401);
-  // Logowanie właściciela: aplikacja z własnymi stronami logowania dostaje z platformy tylko te adresy. Strony /login platforma nie podaje.
-  if (url.pathname.includes('/public/login-info/by-id/')) return send(res, { name: 'Alchimowicz BIKE', auth_config: { mfa_policy: 'off', enable_username_password: true, enable_email_code_login: false, enable_google_login: true } });
-  if (url.pathname === '/api/apps/auth/login') { const back = new URL(url.searchParams.get('from_url') ?? '/', self); back.searchParams.set('access_token', person); res.writeHead(302, { location: back.href }); return res.end(); }
-  if (url.pathname.endsWith('/auth/login')) return (JSON.parse(String(await body(req))) as { password: string }).password === 'dobre-haslo' ? send(res, { access_token: person }) : send(res, { detail: 'Invalid email or password' }, 401);
   const core = /integration-endpoints\/Core\/(\w+)$/.exec(url.pathname)?.[1], entity = /\/entities\/(\w+)(\/.+)?$/.exec(url.pathname);
   // Zwykłe konto ani gość nie ma dostępu do encji, tak jak w regułach RLS.
   if ((core || entity) && token !== 'service' && token !== 'wlasciciel') return send(res, { message: 'Forbidden' }, 403);
@@ -46,7 +41,7 @@ createServer((req, res) => void (async () => {
   const url = new URL(req.url!, self);
   if (url.pathname.startsWith('/api/apps/') || url.pathname.startsWith('/api/app-logs')) return api(req, res, url);
   if (url.pathname.startsWith('/__plik/')) { res.writeHead(200, { 'content-type': 'application/octet-stream' }); return res.end(files.get(url.pathname.slice(8))); }
-  if (url.pathname === '/__stan') { person = url.searchParams.get('osoba') ?? person; return send(res, { calls: calls() }); }
+  if (url.pathname === '/__stan') return send(res, { calls: calls() });
   // Podgląd Base44 odrzuca zapisy na adresy API aplikacji.
   if (url.pathname.startsWith('/api/') && req.method !== 'GET') { res.writeHead(405); return res.end('Method Not Allowed'); }
   const headers = { ...req.headers, 'base44-app-id': '6b3401a0a11ff5148ef614cd', 'base44-api-url': self, 'base44-service-authorization': 'Bearer service' };
