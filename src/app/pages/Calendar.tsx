@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '../../data/query';
 import {
-  addDays, APPOINTMENT_LABELS, CARD_LABELS, closedReason, isUpcoming, takesPlace, weekday, WEEKDAYS,
-  type AppointmentView, type BookingDay, type ServiceCardView,
+  addDays, APPOINTMENT_LABELS, CARD_LABELS, closure, covers, isUpcoming, takesPlace, weekday, WEEKDAYS,
+  type AppointmentView, type BookingDay, type DayMark, type ServiceCardView,
 } from '../../domain/workshop';
-import { formatDate, formatDay, formatLongDay, formatMonth, localToday, plural } from '../../ui/format';
+import { findChoice, type Choice } from '../../domain/shop';
+import { formatDate, formatDay, formatLongDay, formatMoney, formatMonth, formatPrice, parseMoney, localToday, plural } from '../../ui/format';
 import { Icon } from '../../ui/Icon';
 import { EmptyNote, Field, Modal, QueryView } from '../../ui/primitives';
 import { useApp, useSave } from '../context';
+import { MarkButton, MarkDialog, MarkForm, markLabel, MarkLegend } from './DayMarks';
+import { ServiceSelect } from './ServiceSelect';
 import { VisitPlan } from './VisitPlan';
 import { BikeSelect, Phone, ReceiveForm, Workshop } from './Cards';
 
@@ -19,7 +22,7 @@ const monthEnd = (first: string) => addDays(`${addDays(first, 31).slice(0, 7)}-0
 
 /* ---- Serwisant: plan tygodnia ---- */
 
-type Open = { kind: 'visit'; visit: AppointmentView } | { kind: 'book'; visit: AppointmentView | null; day: string; bicycleId: string } | null;
+type Open = { kind: 'mark'; mark: DayMark } | { kind: 'new-mark' } | { kind: 'visit'; visit: AppointmentView } | { kind: 'book'; visit: AppointmentView | null; day: string; bicycleId: string } | null;
 
 function Planner() {
   const { repository, overview, version, intent } = useApp();
@@ -35,6 +38,10 @@ function Planner() {
   const first = `${picked.slice(0, 7)}-01`, last = monthEnd(first);
   const [from, to] = tab === 'month' ? [first, last] : [monday, sunday];
   const visits = useQuery(`visits/${from}/${to}`, () => repository.listAppointments(from, to), version);
+  const marks = useQuery(`marks/${from}/${to}`, () => repository.listDayMarks(from, to), version);
+  const shut = (d: string) => (settings.data ? closure(settings.data.booking, d, marks.data ?? []) : null), marksOn = (d: string) => marks.data?.filter((m) => covers(m, d)) ?? [];
+  const { busy, save } = useSave();
+  const openDay = (d: string) => void save(() => repository.saveDayMark({ kind: 'OPEN', employee: null, fromDay: d, toDay: d, note: '' }), 'Dzień jest otwarty. Możesz zapisywać rowery.');
   const upcoming = useQuery('upcoming', () => repository.listAppointments(today, addDays(today, FAR)), version);
   const cards = useQuery('cards', () => repository.listServiceCards(), version);
   const settings = useQuery('settings', () => repository.getSettings(), version);
@@ -43,13 +50,13 @@ function Planner() {
   const startReceive = (visit: AppointmentView | null) => { setOpen(null); setReceive({ bicycleId: visit?.bicycleId ?? '', visit }); };
   const showDay = (d: string) => { setPicked(d); setMonday(addDays(d, -weekday(d))); };
   const day = (rows: AppointmentView[], d: string, key: string) => (
-    <Day key={key} day={d} today={today} visits={rows.filter((a) => a.day === d && takesPlace(a))} pickups={inside.filter((c) => c.promisedOn === d)} closed={settings.data ? closedReason(settings.data.booking, d) : null} limit={settings.data?.booking.dailyLimit ?? null}
+    <Day key={key} day={d} today={today} visits={rows.filter((a) => a.day === d && takesPlace(a))} pickups={inside.filter((c) => c.promisedOn === d)} closed={shut(d)} marks={marksOn(d)} busy={busy} onMark={(mark) => setOpen({ kind: 'mark', mark })} onOpenDay={() => openDay(d)} limit={settings.data?.booking.dailyLimit ?? null}
       onVisit={(visit) => setOpen({ kind: 'visit', visit })} onAdd={() => setOpen({ kind: 'book', visit: null, day: d, bicycleId: '' })} onPickup={() => setTab('cards')} />
   );
   return (
     <div className="page"><div className="page-inner wide">
       <header className="page-head"><div><h2>Kalendarz serwisu</h2></div>
-        {!receive && <div className="row wrap"><button type="button" className="button" onClick={() => startReceive(null)}><Icon name="wrench" />Przyjmij rower</button><button type="button" className="button button-primary" onClick={() => setOpen({ kind: 'book', visit: null, day: '', bicycleId: '' })}><Icon name="plus" />Zapisz klienta</button></div>}
+        {!receive && <div className="row wrap"><button type="button" className="button" onClick={() => startReceive(null)}><Icon name="wrench" />Przyjmij rower</button><button type="button" className="button" onClick={() => setOpen({ kind: 'new-mark' })}><Icon name="calendar" />Urlop lub dzień wolny</button><button type="button" className="button button-primary" onClick={() => setOpen({ kind: 'book', visit: null, day: '', bicycleId: '' })}><Icon name="plus" />Zapisz klienta</button></div>}
       </header>
       {receive ? <ReceiveForm key={receive.visit?.id ?? receive.bicycleId} bicycleId={receive.bicycleId} visit={receive.visit} onClose={(done) => { setReceive(null); if (done) setTab('cards'); }} /> : <>
       <div className="segmented" role="group" aria-label="Widok kalendarza">
@@ -68,10 +75,11 @@ function Planner() {
             {picked.slice(0, 7) !== today.slice(0, 7) && <button type="button" className="button" onClick={() => showDay(today)}>Dziś</button>}</div>
           <QueryView query={visits} lines={6}>{(rows) => <>
             <div className="month-plan">{WEEKDAYS.map((n) => <span key={n} className="muted" aria-hidden="true">{n.slice(0, 2)}</span>)}
-              {Array.from({ length: Number(last.slice(8)) }, (_, n) => { const d = addDays(first, n); return <MonthDay key={d} day={d} today={today} picked={d === picked} column={n === 0 ? weekday(d) + 1 : undefined} visits={rows.filter((a) => a.day === d && takesPlace(a))} closed={settings.data ? closedReason(settings.data.booking, d) : null} onPick={() => setPicked(d)} />; })}</div>
+              {Array.from({ length: Number(last.slice(8)) }, (_, n) => { const d = addDays(first, n); return <MonthDay key={d} day={d} today={today} picked={d === picked} column={n === 0 ? weekday(d) + 1 : undefined} visits={rows.filter((a) => a.day === d && takesPlace(a))} closed={shut(d)} marks={marksOn(d)} onPick={() => setPicked(d)} />; })}</div>
             <ol className="week picked-day">{day(rows, picked, picked)}</ol>
           </>}</QueryView>
         </section>}
+        <MarkLegend />
         <section className="card glass" aria-label="Nadchodzące serwisy"><h3>Nadchodzące serwisy w tym tygodniu</h3>
           <QueryView query={upcoming} lines={3}>{(rows) => { const list = rows.filter((a) => a.day <= addDays(thisMonday, 6) && isUpcoming(a, today)); return list.length
             ? <ul className="visits">{list.map((a) => <li key={a.id}><div><p className="item-name">{a.day === today ? 'Dziś' : formatDay(a.day)}, {a.hour}</p><p>{a.customerName}, {a.bikeLabel}</p><p className="muted">{a.service}{a.status === 'REQUESTED' && '. Czeka na potwierdzenie'}</p></div><div className="row wrap">{a.customerPhone && <Phone value={a.customerPhone} />}<button type="button" className="button" aria-label={`Otwórz wizytę: ${a.customerName}, ${formatDay(a.day)}, ${a.hour}`} onClick={() => setOpen({ kind: 'visit', visit: a })}>Otwórz</button></div></li>)}</ul>
@@ -79,18 +87,23 @@ function Planner() {
         </section>
       </>}
       </>}
+      {open?.kind === 'mark' && <MarkDialog mark={open.mark} onClose={() => setOpen(null)} />}
+      {open?.kind === 'new-mark' && <MarkForm day={tab === 'month' ? picked : ''} onClose={(d) => { setOpen(null); if (d) showDay(d); }} />}
       {open?.kind === 'visit' && <Visit visit={open.visit} onClose={() => setOpen(null)} onMove={(visit) => setOpen({ kind: 'book', visit, day: visit.day, bicycleId: visit.bicycleId ?? '' })} onReceive={startReceive} />}
       {open?.kind === 'book' && <Booking {...open} onClose={(day) => { setOpen(null); if (day) showDay(day); }} />}
     </div></div>
   );
 }
 
+type Closure = ReturnType<typeof closure>;
 /** Na telefonie dzień pokazuje tylko liczbę wizyt, a szczegóły są pod siatką. */
-function MonthDay({ day, today, picked, column, visits, closed, onPick }: { day: string; today: string; picked: boolean; column?: number; visits: AppointmentView[]; closed: string | null; onPick: () => void }) {
+function MonthDay({ day, today, picked, column, visits, closed, marks, onPick }: { day: string; today: string; picked: boolean; column?: number; visits: AppointmentView[]; closed: Closure; marks: DayMark[]; onPick: () => void }) {
   return (
-    <button type="button" className="month-day" style={column ? { gridColumnStart: column } : undefined} data-today={day === today || undefined} data-closed={closed ? true : undefined} aria-pressed={picked} onClick={onPick}>
-      <span className="sr-only">{`${formatLongDay(day)}${visits.length ? `, ${plural(visits.length, 'wizyta', 'wizyty', 'wizyt')}` : ''}${closed ? `, ${closed}` : ''}`}</span>
+    <button type="button" className="month-day" style={column ? { gridColumnStart: column } : undefined} data-today={day === today || undefined} data-closed={closed ? (closed.locked ? 'locked' : 'usual') : undefined} aria-pressed={picked} onClick={onPick}>
+      <span className="sr-only">{`${formatLongDay(day)}${visits.length ? `, ${plural(visits.length, 'wizyta', 'wizyty', 'wizyt')}` : ''}${closed ? `, ${closed.reason}` : ''}${marks.filter((m) => m.kind === 'LEAVE').map((m) => `, ${markLabel(m)}`).join('')}`}</span>
       <strong aria-hidden="true">{Number(day.slice(8))}</strong>
+      {closed?.locked && <span className="month-closed" aria-hidden="true">{closed.reason}</span>}
+      {marks.filter((m) => m.kind === 'LEAVE').map((m) => <span key={m.id} className="month-leave" aria-hidden="true" data-employee={m.employee}>{markLabel(m)}</span>)}
       {visits.length > 0 && <span className="month-count" aria-hidden="true">{visits.length}</span>}
       {visits.slice(0, 3).map((a) => <span key={a.id} className="month-visit" aria-hidden="true" data-status={a.status}>{a.hour} {a.customerName}</span>)}
       {visits.length > 3 && <span className="month-visit more" aria-hidden="true">i jeszcze {visits.length - 3}</span>}
@@ -98,14 +111,16 @@ function MonthDay({ day, today, picked, column, visits, closed, onPick }: { day:
   );
 }
 
-function Day({ day, today, visits, pickups, closed, limit, onVisit, onAdd, onPickup }: { day: string; today: string; visits: AppointmentView[]; pickups: ServiceCardView[]; closed: string | null; limit: number | null; onVisit: (a: AppointmentView) => void; onAdd: () => void; onPickup: () => void }) {
-  const empty = !visits.length && !pickups.length;
+function Day({ day, today, visits, pickups, closed, marks, busy, limit, onVisit, onAdd, onPickup, onMark, onOpenDay }: { day: string; today: string; visits: AppointmentView[]; pickups: ServiceCardView[]; closed: Closure; marks: DayMark[]; busy: boolean; onMark: (m: DayMark) => void; onOpenDay: () => void; limit: number | null; onVisit: (a: AppointmentView) => void; onAdd: () => void; onPickup: () => void }) {
+  const empty = !visits.length && !pickups.length && !marks.length && !closed?.locked;
   return (
-    <li className="day" data-today={day === today || undefined} data-closed={closed ? true : undefined} data-empty={empty || undefined} aria-label={formatLongDay(day)}>
-      <header><h4>{formatDay(day)}{day === today && <small> Dziś</small>}</h4>{closed ? <small>{closed}</small> : limit !== null && <small className={visits.length >= limit ? 'overdue' : undefined}>{visits.length} z {limit}</small>}</header>
+    <li className="day" data-today={day === today || undefined} data-closed={closed ? (closed.locked ? 'locked' : 'usual') : undefined} data-empty={empty || undefined} aria-label={formatLongDay(day)}>
+      <header><h4>{formatDay(day)}{day === today && <small> Dziś</small>}</h4>{closed ? <small>{closed.reason}</small> : limit !== null && <small className={visits.length >= limit ? 'overdue' : undefined}>{visits.length} z {limit}</small>}</header>
+      {marks.map((m) => <MarkButton key={m.id} mark={m} onOpen={() => onMark(m)} />)}
       {visits.map((a) => <button key={a.id} type="button" className="visit" data-status={a.status} onClick={() => onVisit(a)}><strong>{a.hour}</strong><span className="item-name">{a.bikeLabel}</span><span>{a.customerName}</span><span className="muted">{a.service}</span>{a.status !== 'CONFIRMED' && <small>{APPOINTMENT_LABELS[a.status]}</small>}</button>)}
       {pickups.map((c) => <button key={c.id} type="button" className="visit pickup" onClick={onPickup}><strong>Odbiór</strong><span className="item-name">{c.bikeLabel}</span><small>{CARD_LABELS[c.status]}</small></button>)}
-      {day >= today && <button type="button" className="day-add" aria-label={`Zapisz klienta, ${formatLongDay(day)}`} onClick={onAdd}><Icon name="plus" size={16} /></button>}
+      {day >= today && closed?.locked && closed.canOpen && <button type="button" className="day-add" disabled={busy} onClick={onOpenDay}><span>Otwórz ten dzień<span className="sr-only">, {formatLongDay(day)}</span></span></button>}
+      {day >= today && !closed?.locked && <button type="button" className="day-add" aria-label={`Zapisz klienta, ${formatLongDay(day)}`} onClick={onAdd}><Icon name="plus" size={16} /></button>}
     </li>
   );
 }
@@ -170,42 +185,55 @@ function Booking({ visit, day: firstDay, bicycleId: firstBike, onClose }: { visi
   const [guest, setGuest] = useState({ name: visit?.guest?.name ?? '', phone: visit?.guest?.phone ?? '', bike: visit?.guest?.bike ?? '' });
   const [service, setService] = useState(visit?.service ?? '');
   const [note, setNote] = useState(visit?.note ?? '');
+  const [extra, setExtra] = useState<string[]>([]);
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [staffNote, setStaffNote] = useState(visit?.staffNote ?? '');
   const [day, setDay] = useState(firstDay);
   const [hour, setHour] = useState(visit?.hour ?? '');
   const taken = useQuery(day && `day/${day}`, () => repository.listAppointments(day, day), version);
   const booking = settings.data?.booking;
   const count = taken.data?.filter((a) => takesPlace(a) && a.id !== visit?.id).length;
-  const closed = day && booking ? closedReason(booking, day) : null;
-  const hint = !day || !booking || count === undefined ? undefined : closed ? `${closed}. Możesz mimo to zapisać klienta.` : `Zapisane rowery: ${count} z ${booking.dailyLimit}.${count >= booking.dailyLimit ? ' Limit dnia jest już pełny.' : ''}`;
+  const marks = useQuery(day && `marks/${day}/${day}`, () => repository.listDayMarks(day, day), version);
+  const closed = day && booking ? closure(booking, day, marks.data ?? []) : null, away = marks.data?.filter((m) => m.kind === 'LEAVE').map((m) => ` ${markLabel(m)}.`).join('') ?? '';
+  const hint = !day || !booking || count === undefined ? undefined : closed ? `${closed.reason}. ${closed.locked ? 'Dzień jest zamknięty dla zapisów.' : 'Możesz mimo to zapisać klienta.'}${away}` : `Zapisane rowery: ${count} z ${booking.dailyLimit}.${count >= booking.dailyLimit ? ' Limit dnia jest już pełny.' : ''}${away}`;
   const person = quick ? { bicycleId: null, guest: { ...guest, phone: guest.phone.trim() || null } } : { bicycleId, guest: null };
   const done = quick ? (visit ? 'Termin zapisany.' : 'Wizyta zapisana w kalendarzu.') : visit ? 'Termin zapisany. Klient dostał powiadomienie.' : 'Klient zapisany i powiadomiony.';
   const guestField = (k: keyof typeof guest, label: string, type = 'text') => <Field label={label} error={errors[`guest.${k}`]}>{(p) => <input {...p} type={type} autoComplete="off" value={guest[k]} onChange={(e) => setGuest((x) => ({ ...x, [k]: e.target.value }))} />}</Field>;
+  // Kwotę usługi bez ceny albo z widełkami serwisant wpisuje ręcznie. Pusta liczy się jako „od”.
+  const picks = [service, ...extra].filter(Boolean).map((name) => (settings.data && findChoice(settings.data, name)) ?? { name, price: null, priceTo: null });
+  const byHand = (c: Choice) => c.price === null || c.priceTo !== null;
+  const typed = (c: Choice) => amounts[c.name] ?? (c.price === null ? '' : String(c.price / 100).replace('.', ','));
+  const costs = picks.map((c) => (!byHand(c) ? c.price : typed(c).trim() ? parseMoney(typed(c)) ?? null : null));
+  const wrong = (n: number) => costs[n] === null && typed(picks[n]!).trim() !== '';
+  const sum = costs.reduce<number>((t, c) => t + (c ?? 0), 0), open = costs.some((c) => c === null);
   const title = visit ? 'Zmiana terminu' : 'Zapis na serwis';
   return (
     <Modal label={title} className="dialog" onClose={() => onClose()}>
-      <form className="form dialog-body" noValidate onSubmit={(e) => { e.preventDefault(); void save(() => repository.saveAppointment({ id: visit?.id ?? null, ...person, service, note, day, hour }), done).then((r) => { if (r) onClose(r.day); }); }}>
+      <form className="form dialog-body" noValidate onSubmit={(e) => { e.preventDefault(); if (!visit && picks.some((_, n) => wrong(n))) return; void save(() => repository.saveAppointment({ id: visit?.id ?? null, ...person, service, note, day, hour, staffNote, ...(visit ? {} : { steps: picks.map((c, n) => ({ id: null, text: c.name, price: costs[n] ?? null })) }) }), done).then((r) => { if (r) onClose(r.day); }); }}>
         <h2>{title}</h2>
         {!visit && <div className="segmented" role="group" aria-label="Kogo zapisujesz"><button type="button" aria-pressed={quick} onClick={() => setQuick(true)}>Bez konta</button><button type="button" aria-pressed={!quick} onClick={() => setQuick(false)}>Klient z bazy</button></div>}
         {quick ? <>
           <div className="grid-2">{guestField('name', 'Imię lub nazwisko')}{guestField('phone', 'Telefon (niewymagany)', 'tel')}</div>
           {guestField('bike', 'Rower (niewymagany)')}
         </> : visit ? <p>{visit.bikeLabel}, {visit.customerName}</p> : <BikeSelect value={bicycleId} onChange={setBike} error={errors.bicycleId && 'Wybierz rower'} />}
-        <ServiceField value={service} onChange={setService} error={errors.service} services={settings.data?.info.services.map((s) => s.name) ?? []} />
+        <ServiceSelect settings={settings.data} label="Usługa" value={service} onChange={setService} error={errors.service} />
+        {!visit && service && <>
+          {extra.length > 0 && <ul className="items">{extra.map((name, n) => <li key={n}><div><p className="item-name">{name}</p></div><button type="button" className="icon-button" aria-label={`Usuń usługę ${name}`} onClick={() => setExtra((l) => l.filter((_, i) => i !== n))}><Icon name="close" size={16} /></button></li>)}</ul>}
+          <ServiceSelect settings={settings.data} label="Dodaj kolejną usługę (niewymagane)" value="" onChange={(name) => { if (name) setExtra((l) => [...l, name]); }} />
+          {picks.map((c, n) => (byHand(c) && picks.findIndex((x) => x.name === c.name) === n ? <Field key={c.name} label={`Cena: ${c.name} (zł)`} error={wrong(n) ? 'Wpisz kwotę, na przykład 120' : undefined} hint={c.priceTo !== null ? `Cennik: ${formatPrice(c)}` : 'Możesz wpisać ją też później, w krokach wizyty.'}>{(p) => <input {...p} inputMode="decimal" value={typed(c)} onChange={(e) => setAmounts((x) => ({ ...x, [c.name]: e.target.value }))} />}</Field> : null))}
+          <p className="total"><span>Koszt serwisu</span><strong>{open || !sum ? `${sum ? 'od ' : ''}${sum ? formatMoney(sum) : 'do wyceny'}` : formatMoney(sum)}</strong></p>
+        </>}
         <div className="grid-2">
           <Field label="Dzień" error={errors.day && (day ? errors.day : 'Wybierz dzień')} hint={hint}>{(p) => <input {...p} type="date" min={localToday()} value={day} onChange={(e) => setDay(e.target.value)} />}</Field>
           <Field label="Godzina" error={errors.hour}>{(p) => <input {...p} type="time" step={300} value={hour} onChange={(e) => setHour(e.target.value)} />}</Field>
         </div>
-        <Field label="Uwagi (niewymagane)" error={errors.note}>{(p) => <textarea {...p} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+        <Field label="Notatka dla serwisanta (niewymagana)" error={errors.staffNote} hint="Co jest do zrobienia. Klient jej nie zobaczy.">{(p) => <textarea {...p} rows={3} value={staffNote} onChange={(e) => setStaffNote(e.target.value)} />}</Field>
+        {(!quick || note) && <Field label="Uwagi widoczne dla klienta (niewymagane)" error={errors.note}>{(p) => <textarea {...p} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>}
         {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
         <div className="row wrap"><button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Zapisywanie' : visit ? 'Zapisz termin' : quick ? 'Zapisz wizytę' : 'Zapisz klienta'}</button><button type="button" className="button" onClick={() => onClose()}>Anuluj</button></div>
       </form>
     </Modal>
   );
-}
-
-function ServiceField({ value, onChange, services, error }: { value: string; onChange: (s: string) => void; services: string[]; error?: string }) {
-  const list = value && !services.includes(value) ? [value, ...services] : services;
-  return <Field label="Usługa" error={error}>{(p) => <select {...p} value={value} onChange={(e) => onChange(e.target.value)}><option value="">Wybierz usługę</option>{list.map((s) => <option key={s} value={s}>{s}</option>)}</select>}</Field>;
 }
 
 /* ---- Klient: moje wizyty i zapis ---- */
@@ -255,7 +283,7 @@ function BookForm() {
     <section className="card glass"><h3>Umów serwis: {b.brand} {b.model}</h3>
       <QueryView query={days} lines={5}>{(list) => !list.length ? <EmptyNote title="Zapisy przez aplikację są teraz niedostępne">{phone ? `Zadzwoń do serwisu: ${phone}.` : 'Zadzwoń do serwisu.'}</EmptyNote> : (
         <form className="form" noValidate aria-label="Zapis na serwis" onSubmit={(e) => { e.preventDefault(); void save(() => repository.saveAppointment({ id: null, bicycleId: b.id, service, note, day, hour }), 'Prośba wysłana. Serwis potwierdzi termin.'); }}>
-          <ServiceField value={service} onChange={setService} error={errors.service} services={settings.data?.info.services.map((s) => s.name) ?? []} />
+          <ServiceSelect settings={settings.data} label="Usługa" value={service} onChange={setService} error={errors.service} hint="Ceny są orientacyjne. Dokładny koszt poznasz w kosztorysie." />
           <div><p className="field-label" id="book-day">Dzień oddania roweru</p><Month days={list} value={day} onChange={(d) => { setDay(d); setHour(''); }} />{errors.day && <p className="field-error">{day ? errors.day : 'Wybierz dzień'}</p>}</div>
           {day && <div role="group" aria-labelledby="book-hour"><p className="field-label" id="book-hour">Godzina, {formatLongDay(day)}</p><div className="row wrap">{hours.map((h) => <button key={h} type="button" className="chip chip-tall" aria-pressed={h === hour} onClick={() => setHour(h)}>{h}</button>)}</div>{errors.hour && <p className="field-error">{hour ? errors.hour : 'Wybierz godzinę'}</p>}</div>}
           <Field label="Co się dzieje z rowerem (niewymagane)" error={errors.note}>{(p) => <textarea {...p} rows={3} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>

@@ -6,7 +6,7 @@ import {
 import {
   accessSchema, channelsSchema, deliveryViewSchema, customerDetailsSchema, customerRowSchema, estimateSchema, inspectionSchema, loyaltyCardSchema, notificationSchema, passportSchema, shopSettingsSchema, staffAccessSchema, staffSchema, warrantyViewSchema,
 } from '../domain/shop';
-import { appointmentSchema, appointmentViewSchema, bookingDaySchema, intakeSchema, repairStateSchema, serviceCardSchema, serviceCardViewSchema } from '../domain/workshop';
+import { appointmentSchema, appointmentViewSchema, bookingDaySchema, dayMarkSchema, intakeSchema, repairStateSchema, serviceCardSchema, serviceCardViewSchema } from '../domain/workshop';
 import type { BikeService } from '../backend/bikeService';
 
 /** Wspólny kontrakt klienta i serwera: metoda, ścieżka, schemat odpowiedzi, wywołanie reguł. */
@@ -52,6 +52,9 @@ export const ROUTES = {
   updateBicycle: { method: 'POST', path: '/bicycles/update', response: bicycleSchema, run: (s, u, _p, b) => s.updateBicycle(u, b) },
   listBookingDays: { method: 'GET', path: '/booking-days', response: z.array(bookingDaySchema), run: (s, u) => s.listBookingDays(u) },
   listAppointments: { method: 'GET', path: '/appointments/:from/:to', response: z.array(appointmentViewSchema), run: (s, u, p) => s.listAppointments(u, p) },
+  listDayMarks: { method: 'GET', path: '/day-marks/:from/:to', response: z.array(dayMarkSchema), run: (s, u, p) => s.listDayMarks(u, p) },
+  saveDayMark: { method: 'POST', path: '/day-marks', response: dayMarkSchema, run: (s, u, _p, b) => s.saveDayMark(u, b) },
+  removeDayMark: { method: 'POST', path: '/day-marks/remove', response: dayMarkSchema, run: (s, u, _p, b) => s.removeDayMark(u, b) },
   saveAppointment: { method: 'POST', path: '/appointments', response: appointmentSchema, run: (s, u, _p, b) => s.saveAppointment(u, b) },
   saveVisitPlan: { method: 'POST', path: '/appointments/plan', response: appointmentViewSchema, run: (s, u, _p, b) => s.saveVisitPlan(u, b) },
   cancelAppointment: { method: 'POST', path: '/appointments/cancel', response: appointmentSchema, run: (s, u, _p, b) => s.cancelAppointment(u, b) },

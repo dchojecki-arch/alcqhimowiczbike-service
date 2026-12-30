@@ -198,11 +198,49 @@ export const shopInfoSchema = z.object({
   brands: z.array(text(60)).max(40),
   /** Systemy e-bike, dla których serwis jest centrum serwisowym. */
   ebikeSystems: z.array(text(60)).max(40),
-  services: z.array(z.object({ name: text(80), description: z.string().trim().max(300) })).max(30),
+  /** Cena w groszach. Null oznacza wycenę po oględzinach. */
+  services: z.array(z.object({ name: text(80), description: z.string().trim().max(300), price: money.nullable().default(null), priceTo: money.nullable().default(null) })
+    .refine((s) => s.priceTo === null || (s.price !== null && s.priceTo > s.price), { path: ['price'], message: 'Druga kwota musi być wyższa' })).max(30),
 });
 export type ShopInfo = z.infer<typeof shopInfoSchema>;
 /** Cennik dla serwisanta. Cena w groszach. */
-export const priceListSchema = z.array(z.object({ name: text(160, 2, 'Podaj nazwę usługi'), price: money })).max(200);
+export const priceListSchema = z.array(z.object({ name: text(160, 2, 'Podaj nazwę usługi'), price: money, /** Górna granica widełek. */ priceTo: money.nullable() }).refine((s) => s.priceTo === null || s.priceTo > s.price, { path: ['price'], message: 'Druga kwota musi być wyższa' })).max(200);
+export type PriceItem = z.infer<typeof priceListSchema>[number];
+/** Cennik podany przez właściciela, w złotych. Druga kwota to górna granica widełek. */
+const PRICES: readonly (readonly [string, number, number?])[] = [
+  ['Serwis amortyzatora powietrznego – olejowego (FOX, Rock Shox, DT Swiss)', 300],
+  ['Serwis dampera, komora powietrzna (FOX, Rock Shox, inne)', 250],
+  ['Serwis amortyzatora sprężynowego', 150],
+  ['Ustawienie amortyzatora powietrznego', 20],
+  ['Serwis napędu i aktualizacja systemu Bosch', 150],
+  ['Serwis sztyc regulowanych – dropperów (Reverb, Kindshock, inne)', 190],
+  ['Przycięcie rury sterowej widelca, aluminium lub stal', 50],
+  ['Przycięcie rury sterowej, carbon', 60],
+  ['Przycięcie kierownicy, carbon', 80],
+  ['Przycięcie kierownicy, aluminium', 40],
+  ['Osadzenie gwiazdki steru', 30],
+  ['Regulacja przerzutek', 50],
+  ['Montaż lub demontaż łożysk suportu mechanizmu korbowego', 40],
+  ['Wymiana dętki lub opony', 30, 50],
+  ['Wymiana linki hamulca lub przerzutki', 30, 80],
+  ['Prostowanie lub wymiana haka przerzutki', 50],
+  ['Złożenie koła', 90],
+  ['Złożenie koła karbonowego', 150],
+  ['Centrowanie koła', 80, 150],
+  ['Montaż opony w systemie Tubeless', 50],
+  ['Naklejanie szytek', 100],
+  ['Montaż lub demontaż łożyska maszynowego z piast kół oraz zawieszenia', 20],
+  ['Wymiana klocków hamulcowych', 30, 40],
+  ['Wymiana przewodu hamulcowego wewnątrz ramy z odpowietrzeniem hamulca', 130],
+  ['Wymiana linki przerzutki wewnątrz ramy', 80, 100],
+  ['Zalanie i odpowietrzenie hamulców hydraulicznych', 80],
+  ['Mycie roweru i czyszczenie napędu', 100],
+  ['Montaż owijki na kierownicy', 60],
+  ['Zakucie łańcucha', 30],
+  ['Pompowanie kół', 5],
+  ['Roboczogodzina', 150],
+  ['Woskowanie łańcucha na gorąco', 100],
+];
 export const shopSettingsSchema = z.object({ info: shopInfoSchema, prices: priceListSchema, loyalty: loyaltyRulesSchema, booking: bookingRulesSchema });
 export type ShopSettings = z.infer<typeof shopSettingsSchema>;
 /** Ustawienia początkowe. Marki i systemy podał właściciel, a kontakt i pakiety pochodzą ze strony alchimowiczbike.pl/serwis. Zmienia je panel „Serwis”. */
@@ -212,22 +250,27 @@ export const DEFAULT_SETTINGS: ShopSettings = {
     phone: '+48 534 303 153', email: 'sklep@alchimowiczbike.pl', address: 'Moniuszki 1B, 58-506 Jelenia Góra', hours: 'Pon-Pt 9:00-18:00, Sob 10:00-13:00',
     website: 'https://alchimowiczbike.pl/serwis/',
     brands: ['KTM', 'Raymon', 'Cannondale', 'Storm'], ebikeSystems: ['Bosch', 'Avinox', 'Panasonic', 'Yamaha'],
+    // Stałą cenę mają tylko mały i duży serwis. Resztę serwisant wycenia ręcznie przy zapisie.
     services: [
-      { name: 'Serwis rowerów wszystkich marek', description: 'Od regulacji po wymianę części, z kosztorysem do Twojej akceptacji.' },
-      { name: 'Mały serwis', description: 'Mycie roweru, czyszczenie napędu, regulacja przerzutek i hamulców.' },
-      { name: 'Duży serwis', description: 'Zakres małego serwisu oraz czyszczenie i smarowanie łożysk, kół, suportu i bieżni sterowych.' },
-      { name: 'Serwis e-bike', description: 'Obsługa napędów Bosch, Avinox, Panasonic i Yamaha.' },
-      { name: 'Serwis amortyzatorów i damperów', description: 'Amortyzatory powietrzne, olejowe i sprężynowe, dampery oraz sztyce regulowane.' },
-      { name: 'Bikefitting', description: 'Ustaw rower do siebie.' },
-      { name: 'Złożenie roweru', description: 'Składamy rower pod zamówienie.' },
+      { name: 'Serwis rowerów wszystkich marek', description: 'Od regulacji po wymianę części, z kosztorysem do Twojej akceptacji.', price: null, priceTo: null },
+      { name: 'Mały serwis', description: 'Mycie roweru, czyszczenie napędu, regulacja przerzutek i hamulców.', price: 20000, priceTo: null },
+      { name: 'Duży serwis', description: 'Zakres małego serwisu oraz czyszczenie i smarowanie łożysk, kół, suportu i bieżni sterowych.', price: 30000, priceTo: null },
+      { name: 'Serwis e-bike', description: 'Obsługa napędów Bosch, Avinox, Panasonic i Yamaha.', price: null, priceTo: null },
+      { name: 'Serwis amortyzatorów i damperów', description: 'Amortyzatory powietrzne, olejowe i sprężynowe, dampery oraz sztyce regulowane.', price: null, priceTo: null },
+      { name: 'Bikefitting', description: 'Ustaw rower do siebie.', price: null, priceTo: null },
+      { name: 'Złożenie roweru', description: 'Składamy rower pod zamówienie.', price: null, priceTo: null },
     ],
   },
-  // Jedyna cena podana dotąd przez właściciela. Resztę wpisuje w panelu „Serwis”.
-  prices: [{ name: 'Odpowietrzanie hamulców', price: 8000 }],
+  prices: PRICES.map(([name, from, to]) => ({ name, price: from * 100, priceTo: to === undefined ? null : to * 100 })),
   // Zasady podane przez właściciela: robocizna powyżej 250 zł albo części powyżej 500 zł, a za 8 pieczątek rabat 200 zł.
   loyalty: { enabled: true, stampsRequired: 8, reward: 'Rabat 200 zł', labourOver: 25000, partsOver: 50000 },
   booking: DEFAULT_BOOKING,
 };
+
+/** Wszystko, co można wybrać jako usługę: najpierw pakiety, potem cennik. */
+export interface Choice { name: string; price: number | null; priceTo: number | null }
+export const catalogue = (s: ShopSettings): { packages: Choice[]; prices: Choice[] } => ({ packages: s.info.services.map((x) => ({ name: x.name, price: x.price ?? null, priceTo: x.priceTo ?? null })), prices: s.prices });
+export const findChoice = (s: ShopSettings, name: string): Choice | undefined => { const c = catalogue(s); return [...c.packages, ...c.prices].find((x) => x.name === name); };
 
 /* ---- Logowanie ---- */
 

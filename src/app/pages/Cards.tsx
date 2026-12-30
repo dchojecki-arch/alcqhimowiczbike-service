@@ -85,7 +85,7 @@ export function ReceiveForm({ bicycleId: first, visit, onClose }: { bicycleId: s
 function ReceiveFields({ bicycleId, visit, intake, onClose }: { bicycleId: string; visit: AppointmentView | null; intake: Intake; onClose: (done: boolean) => void }) {
   const { repository } = useApp();
   const { busy, errors, save } = useSave();
-  const [facts, setFacts] = useState<Facts>({ promisedOn: '', request: visit ? [visit.service, visit.note].filter(Boolean).join('. ') : '', accessories: '', note: '' });
+  const [facts, setFacts] = useState<Facts>({ promisedOn: '', request: visit ? [visit.service, visit.note].filter(Boolean).join('. ') : '', accessories: '', note: visit?.staffNote ?? '' });
   const [mileage, setMileage] = useState(String(intake.mileage));
   const [rows, setRows] = useState<Row[]>(() => {
     // Kroki wizyty idą na kartę z tym samym identyfikatorem. Pozycji z ich kosztorysu nie powtarzamy.

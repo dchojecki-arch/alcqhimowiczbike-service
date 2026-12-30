@@ -27,3 +27,7 @@ export function parseMoney(text: string): number | null | undefined {
   if (!t) return null;
   return /^\d{1,6}(\.\d{1,2})?$/.test(t) ? Math.round(Number(t) * 100) : undefined;
 }
+
+const short = (v: number) => (v / 100).toFixed(2).replace(/\.00$/, '').replace('.', ',');
+/** Cena albo widełki. Bez ceny usługę wyceniamy po oględzinach. */
+export const formatPrice = (p: { price: number | null; priceTo: number | null }) => (p.price === null ? 'do wyceny' : p.priceTo === null ? `${short(p.price)} zł` : `${short(p.price)}–${short(p.priceTo)} zł`);

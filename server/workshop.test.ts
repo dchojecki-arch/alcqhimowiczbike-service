@@ -146,19 +146,26 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
   });
 
   it('kroki wizyty dają kosztorys i zadania na karcie, a klient widzi tylko wysłany kosztorys', async () => {
-    expect((await s.getSettings(TECH)).prices).toContainEqual({ name: 'Odpowietrzanie hamulców', price: 8000 });
-    const a = await s.saveAppointment(TECH, visit), step = (text: string, price: number | null, id: string | null = null) => ({ id, text, price });
+    expect((await s.getSettings(TECH)).prices).toContainEqual({ name: 'Zalanie i odpowietrzenie hamulców hydraulicznych', price: 8000, priceTo: null });
+    expect((await s.getSettings(TECH)).prices).toContainEqual({ name: 'Wymiana dętki lub opony', price: 3000, priceTo: 5000 });
+    expect((await s.getSettings(CLIENT)).prices).toHaveLength(32);
+    // Usługa z ceną od razu daje krok, a zmiana usługi zmienia jego cenę.
+    const b = await s.saveAppointment(TECH, { ...visit, service: 'Mały serwis', steps: undefined });
+    expect(b.steps).toMatchObject([{ text: 'Mały serwis', price: 20000 }]);
+    expect((await s.saveAppointment(TECH, { ...visit, id: b.id, service: 'Duży serwis' })).steps).toMatchObject([{ text: 'Duży serwis', price: 30000 }]);
+    const a = await s.saveAppointment(TECH, { ...visit, staffNote: 'Sprawdzić przewód' }), step = (text: string, price: number | null, id: string | null = null) => ({ id, text, price });
     await expect(s.saveVisitPlan(CLIENT, { id: a.id, steps: [], estimate: false })).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(s.saveVisitPlan(TECH, { id: a.id, steps: [step('x', -1)], estimate: false })).rejects.toMatchObject({ code: 'INVALID' });
     await expect(s.saveVisitPlan(TECH, { id: a.id, steps: [step('Jazda próbna', null)], estimate: true })).rejects.toMatchObject({ code: 'INVALID' });
     const first = await s.saveVisitPlan(TECH, { id: a.id, steps: [step('Odpowietrzanie hamulców', 8000), step('Jazda próbna', null)], estimate: true });
     expect(first.estimate).toMatchObject({ status: 'DRAFT' });
     const period = { from: visit.day, to: visit.day };
-    expect((await s.listAppointments(CLIENT, period)).find((x) => x.id === a.id)).toMatchObject({ steps: null, estimateId: null, estimate: null });
+    expect((await s.listAppointments(CLIENT, period)).find((x) => x.id === a.id)).toMatchObject({ steps: null, estimateId: null, estimate: null, staffNote: null });
     expect((await s.listEstimates(CLIENT, 'bic_mtb')).some((e) => e.id === first.estimateId)).toBe(false);
     // Przesunięcie wizyty nie gubi kroków, a szkic idzie za zmianą cen.
     await s.saveAppointment(TECH, { ...visit, id: a.id, hour: '12:00' });
     const [brakes, ride] = first.steps!;
+    expect((await store.get('appointments', a.id))!.staffNote).toBe('Sprawdzić przewód');
     await s.saveVisitPlan(TECH, { id: a.id, steps: [step('Odpowietrzanie hamulców', 9000, brakes!.id), step('Jazda próbna', null, ride!.id)], estimate: false });
     const draft = async () => (await store.get('estimates', first.estimateId!))!;
     expect((await draft()).items).toMatchObject([{ name: 'Odpowietrzanie hamulców', unitPrice: 9000, kind: 'LABOUR' }]);
@@ -174,6 +181,31 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
     const g = await s.saveAppointment(TECH, { ...visit, bicycleId: null, guest: { name: 'Marek', phone: null, bike: '' } });
     expect((await s.saveVisitPlan(TECH, { id: g.id, steps: [step('Odpowietrzanie hamulców', 8000)], estimate: false })).steps).toHaveLength(1);
     await expect(s.saveVisitPlan(TECH, { id: g.id, steps: [step('Odpowietrzanie hamulców', 8000)], estimate: true })).rejects.toMatchObject({ code: 'INVALID' });
+  });
+
+  it('urlop nie zamyka serwisu, blokada i święto tak, a święto można otworzyć', async () => {
+    const mark = { kind: 'BLOCKED', employee: null, fromDay: '2026-12-22', toDay: '2026-12-23', note: 'Remont' }, days = async () => (await s.listBookingDays(CLIENT)).map((d) => d.day);
+    for (const f of [s.saveDayMark, s.removeDayMark, s.listDayMarks]) await expect(f(CLIENT, mark)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const leave = { kind: 'LEAVE', employee: 'rafik', fromDay: '2026-12-21', toDay: '2026-12-22', note: '' };
+    await expect(s.saveDayMark(TECH, { ...leave, employee: null })).rejects.toMatchObject({ code: 'INVALID' });
+    await expect(s.saveDayMark(TECH, { ...leave, toDay: '2026-12-20' })).rejects.toMatchObject({ code: 'INVALID' });
+    await s.saveDayMark(TECH, leave);
+    await expect(s.saveDayMark(TECH, { ...leave, fromDay: '2026-12-22' })).rejects.toMatchObject({ code: 'INVALID' });
+    expect(await days()).toEqual(expect.arrayContaining(['2026-12-21', '2026-12-22', '2026-12-23']));
+    const m = await s.saveDayMark(TECH, mark);
+    expect(await days()).not.toContain('2026-12-22');
+    const a = await s.saveAppointment(TECH, visit);
+    for (const input of [{ ...visit, day: '2026-12-23' }, { ...visit, id: a.id, day: '2026-12-22' }]) await expect(s.saveAppointment(TECH, input)).rejects.toMatchObject({ code: 'INVALID', fields: { day: expect.stringContaining('zablokowany') } });
+    await expect(s.saveAppointment(CLIENT, { ...visit, bicycleId: 'bic_city', day: '2026-12-22' })).rejects.toMatchObject({ code: 'INVALID' });
+    await s.removeDayMark(TECH, { id: m.id });
+    await expect(s.removeDayMark(TECH, { id: m.id })).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect((await s.listDayMarks(TECH, { from: '2026-12-21', to: '2026-12-23' })).map((x) => x.kind)).not.toContain('BLOCKED');
+    await s.saveAppointment(TECH, { ...visit, id: a.id, day: '2026-12-22' });
+    // Wigilia jest zamknięta, dopóki serwis jej nie otworzy.
+    await expect(s.saveAppointment(TECH, { ...visit, day: '2026-12-24' })).rejects.toMatchObject({ code: 'INVALID' });
+    await s.saveDayMark(TECH, { kind: 'OPEN', employee: null, fromDay: '2026-12-24', toDay: '2026-12-24', note: '' });
+    expect(await days()).toContain('2026-12-24');
+    expect((await s.saveAppointment(TECH, { ...visit, day: '2026-12-24' })).status).toBe('CONFIRMED');
   });
 
   it('przypomnienie o wizycie wychodzi raz, dzień przed terminem', async () => {

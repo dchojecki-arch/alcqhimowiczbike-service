@@ -47,13 +47,41 @@ export const DEFAULT_BOOKING: BookingRules = {
 };
 export const BOOKING_HORIZON_DAYS = 60;
 export const SLOT_MINUTES = 30;
-export function closedReason(rules: BookingRules, day: string): string | null {
-  return holidayName(day) ?? (rules.closed.includes(day) ? 'Dzień wolny' : rules.days[weekday(day)] ? null : 'Nieczynne');
+
+/* ---- Urlopy, dni wolne i blokady ---- */
+
+/** Pracownicy serwisu, których urlopy pokazuje kalendarz. */
+export const EMPLOYEES = [{ id: 'rafal', name: 'Rafał' }, { id: 'rafik', name: 'Rafik' }] as const;
+export const employeeName = (id: string | null) => EMPLOYEES.find((e) => e.id === id)?.name ?? '';
+/** Urlop nie zamyka serwisu. OPEN otwiera święto albo dzień, w który serwis zwykle nie pracuje. */
+export const MARK_KINDS = ['LEAVE', 'DAY_OFF', 'BLOCKED', 'OPEN'] as const;
+export type MarkKind = (typeof MARK_KINDS)[number];
+export const MARK_LABELS: Record<MarkKind, string> = { LEAVE: 'Urlop', DAY_OFF: 'Dzień wolny', BLOCKED: 'Zablokowany', OPEN: 'Otwarte wyjątkowo' };
+export const dayMarkSchema = z.object({ id, kind: z.enum(MARK_KINDS), employee: z.string().nullable(), fromDay: isoDate, toDay: isoDate, note: z.string(), createdById: id, createdAt: timestamp, removedAt: timestamp.nullable() });
+export type DayMark = z.infer<typeof dayMarkSchema>;
+export const saveDayMarkInput = z.object({ kind: z.enum(MARK_KINDS), employee: z.enum(['rafal', 'rafik'], 'Wybierz pracownika').nullable(), fromDay: isoDate, toDay: isoDate, note: z.string().trim().max(200) })
+  .refine((m) => (m.kind === 'LEAVE') === (m.employee !== null), { path: ['employee'], message: 'Wybierz pracownika' })
+  .refine((m) => m.toDay >= m.fromDay, { path: ['toDay'], message: 'Koniec nie może być przed początkiem' })
+  .refine((m) => m.toDay <= addDays(m.fromDay, 365), { path: ['toDay'], message: 'Najwyżej rok' });
+export type SaveDayMarkInput = { kind: MarkKind; employee: string | null; fromDay: string; toDay: string; note: string };
+export const removeDayMarkInput = z.object({ id });
+export type DayRange = Pick<DayMark, 'kind' | 'fromDay' | 'toDay'>;
+export const covers = (m: Pick<DayMark, 'fromDay' | 'toDay'>, day: string) => m.fromDay <= day && day <= m.toDay;
+
+/** `locked` oznacza dzień, na który nikt nie zapisze wizyty, dopóki serwis go nie otworzy. Zwykły dzień bez przyjęć serwisant może obejść. */
+export function closure(rules: BookingRules, day: string, marks: readonly DayRange[] = []): { reason: string; locked: boolean; canOpen: boolean } | null {
+  const on = marks.filter((m) => covers(m, day)), shut = on.find((m) => m.kind === 'BLOCKED') ?? on.find((m) => m.kind === 'DAY_OFF');
+  if (shut) return { reason: MARK_LABELS[shut.kind], locked: true, canOpen: false };
+  if (on.some((m) => m.kind === 'OPEN')) return null;
+  const name = holidayName(day) ?? (rules.closed.includes(day) ? 'Dzień wolny' : null);
+  return name ? { reason: name, locked: true, canOpen: true } : rules.days[weekday(day)] ? null : { reason: 'Nieczynne', locked: false, canOpen: true };
 }
+export const closedReason = (rules: BookingRules, day: string, marks?: readonly DayRange[]): string | null => closure(rules, day, marks)?.reason ?? null;
 /** Godziny oddania roweru co pół godziny. Ostatnia jest pół godziny przed zamknięciem. */
-export function slotsFor(rules: BookingRules, day: string): string[] {
-  const open = rules.days[weekday(day)];
-  if (!open || closedReason(rules, day)) return [];
+export function slotsFor(rules: BookingRules, day: string, marks?: readonly DayRange[]): string[] {
+  // Otwarta wyjątkowo niedziela bierze godziny z pierwszego dnia pracy.
+  const open = rules.days[weekday(day)] ?? rules.days.find(Boolean);
+  if (!open || closedReason(rules, day, marks)) return [];
   const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
   const out: string[] = [];
   for (let m = minutes(open.from); m + SLOT_MINUTES <= minutes(open.to); m += SLOT_MINUTES) out.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
@@ -77,7 +105,7 @@ export const appointmentSchema = z.object({
   /** Powód odwołania. */
   reason: z.string().nullable(), createdById: id, createdAt: timestamp,
   /** Widzi je tylko serwis. Starsze wizyty mają null. */
-  steps: z.array(visitStepSchema).nullable(), estimateId: id.nullable(),
+  steps: z.array(visitStepSchema).nullable(), estimateId: id.nullable(), staffNote: z.string().nullable(),
 });
 export type Appointment = z.infer<typeof appointmentSchema>;
 export const takesPlace = (a: Pick<Appointment, 'status'>) => a.status !== 'CANCELLED';
@@ -88,16 +116,23 @@ export type AppointmentView = z.infer<typeof appointmentViewSchema>;
 export const bookingDaySchema = z.object({ day: isoDate, hours: z.array(z.string()), free: z.number().int() });
 export type BookingDay = z.infer<typeof bookingDaySchema>;
 
+const stepsInput = z.array(z.object({ id: id.nullable(), text: z.string().trim().min(2, 'Opisz krok').max(160, 'Najwyżej 160 znaków'), price: money.nullable() })).max(40, 'Najwyżej 40 kroków');
+const staffNote = z.string().trim().max(1000, 'Najwyżej 1000 znaków');
 export const saveAppointmentInput = z.object({
   id: id.nullable(), bicycleId: id.nullable(),
   guest: z.object({ name: z.string().trim().min(2, 'Podaj imię lub nazwisko').max(120), phone, bike: z.string().trim().max(120) }).nullable().default(null),
-  service: z.string().trim().min(2, 'Wybierz usługę').max(80), note: z.string().trim().max(1000), day: isoDate, hour,
+  service: z.string().trim().min(2, 'Wybierz usługę').max(160), note: z.string().trim().max(1000), day: isoDate, hour,
+  /** Brak pola zostawia dotychczasową notatkę. */
+  staffNote: staffNote.optional(),
+  /** Usługi wybrane przy zapisie. Bez tego pola krok powstaje z samej usługi. */
+  steps: stepsInput.optional(),
 }).refine((x) => (x.bicycleId === null) !== (x.guest === null), { path: ['bicycleId'], message: 'Wybierz rower albo wpisz osobę bez konta' });
 export type SaveAppointmentInput = z.input<typeof saveAppointmentInput>;
 export const cancelAppointmentInput = z.object({ id, reason: z.string().trim().max(300) });
 export type CancelAppointmentInput = z.infer<typeof cancelAppointmentInput>;
 export const saveVisitPlanInput = z.object({
-  id, steps: z.array(z.object({ id: id.nullable(), text: z.string().trim().min(2, 'Opisz krok').max(160, 'Najwyżej 160 znaków'), price: money.nullable() })).max(40, 'Najwyżej 40 kroków'),
+  id, steps: stepsInput,
+  staffNote: staffNote.optional(),
   /** Utwórz szkic kosztorysu dla klienta z konta. */
   estimate: z.boolean(),
 });

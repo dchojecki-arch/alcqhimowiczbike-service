@@ -1,10 +1,10 @@
 import type { Bicycle, User } from '../domain/entities';
 import { isAssembly, requireRegistryEntry } from '../domain/registry';
-import { inspectionState, stepItems } from '../domain/shop';
+import { findChoice, inspectionState, stepItems } from '../domain/shop';
 import { needsAction } from '../domain/status';
 import {
-  addDays, BOOKING_HORIZON_DAYS, CARD_NEXT, cancelAppointmentInput, closedReason, isUpcoming, periodInput, receiveBicycleInput, saveAppointmentInput, saveCardInput, saveVisitPlanInput, setCardStatusInput, setTaskInput, shopHour, slotsFor, takesPlace,
-  type Appointment, type AppointmentView, type BookingDay, type CardTask, type Intake, type RepairState, type SaveCardInput, type ServiceCard, type ServiceCardView, type TaskHint,
+  addDays, BOOKING_HORIZON_DAYS, CARD_NEXT, cancelAppointmentInput, closure, covers, isUpcoming, periodInput, receiveBicycleInput, removeDayMarkInput, saveAppointmentInput, saveCardInput, saveDayMarkInput, saveVisitPlanInput, setCardStatusInput, setTaskInput, shopHour, slotsFor, takesPlace,
+  type Appointment, type AppointmentView, type BookingDay, type CardTask, type DayMark, type Intake, type RepairState, type SaveCardInput, type ServiceCard, type ServiceCardView, type TaskHint,
 } from '../domain/workshop';
 import { ServiceError } from './errors';
 import { insertDraft } from './estimates';
@@ -38,8 +38,9 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
       return k ? { ...a, bikeLabel: k.bikeLabel, customerName: k.customerName, customerPhone: k.customerPhone } : { ...a, bikeLabel: g?.bike || 'Rower bez opisu', customerName: g?.name ?? '', customerPhone: g?.phone ?? null };
     });
   }
+  const marksOf = async (db: Store) => (await db.find('dayMarks', {})).filter((m) => !m.removedAt);
   /** Kroki, ceny i szkic kosztorysu widzi tylko serwis. Klient dostaje gotowy kosztorys po wysłaniu. */
-  const visibleTo = <T extends Appointment>(user: User, a: T): T => (user.role === 'client' ? { ...a, steps: null, estimateId: null } : a);
+  const visibleTo = <T extends Appointment>(user: User, a: T): T => (user.role === 'client' ? { ...a, steps: null, estimateId: null, staffNote: null } : a);
   const ownBikes = async (user: User) => new Set((await store.find('bicycles', { customerId: user.customerId! })).map((b) => b.id));
 
   async function appointmentFor(user: User, id: string, db: Store) {
@@ -72,7 +73,45 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
   const staff = (bike: Bicycle, title: string, body: string) => ({ customerId: null, bicycleId: bike.id, view: 'calendar' as const, title, body });
   const client = (bike: Bicycle, title: string, body: string) => ({ customerId: bike.customerId, bicycleId: bike.id, view: 'calendar' as const, title, body });
 
+  /** Święto, dzień wolny i blokada obowiązują też serwisanta. */
+  async function mustBeOpen(db: Store, day: string) {
+    const shut = closure((await readSettings(db)).booking, day, await marksOf(db));
+    if (shut?.locked) throw invalid('day', `Dzień jest zamknięty: ${shut.reason.toLowerCase()}. Najpierw otwórz go w kalendarzu.`);
+  }
+
   return {
+    /* ---- Urlopy i dni wolne ---- */
+
+    /** Klient widzi tylko wolne terminy, a nie urlopy pracowników. */
+    async listDayMarks(user: User, raw: unknown): Promise<DayMark[]> {
+      requirePermission(user, 'workshop:manage');
+      const { from, to } = parse(periodInput, raw);
+      return (await marksOf(store)).filter((m) => m.fromDay <= to && m.toDay >= from).sort((a, b) => `${a.fromDay}${a.createdAt}`.localeCompare(`${b.fromDay}${b.createdAt}`));
+    },
+    async saveDayMark(user: User, raw: unknown): Promise<DayMark> {
+      requirePermission(user, 'workshop:manage');
+      const input = parse(saveDayMarkInput, raw);
+      return store.transaction(async (tx) => {
+        if (input.kind === 'LEAVE' && (await marksOf(tx)).some((m) => m.employee === input.employee && (covers(m, input.fromDay) || covers(input, m.fromDay)))) throw invalid('fromDay', 'Ta osoba ma już urlop w tych dniach');
+        const m: DayMark = { id: newId(), ...input, createdById: user.id, createdAt: stamp(), removedAt: null };
+        await tx.insert('dayMarks', m);
+        await audit(tx, user, 'day.mark', 'dayMarks', m.id, `${m.kind} ${m.employee ?? ''} ${m.fromDay} - ${m.toDay}`);
+        return m;
+      });
+    },
+    async removeDayMark(user: User, raw: unknown): Promise<DayMark> {
+      requirePermission(user, 'workshop:manage');
+      const { id } = parse(removeDayMarkInput, raw);
+      return store.transaction(async (tx) => {
+        const m = await tx.get('dayMarks', id);
+        if (!m || m.removedAt) throw new ServiceError('CONFLICT', 'Ten wpis został już usunięty. Odśwież kalendarz.');
+        const removedAt = stamp();
+        await tx.update('dayMarks', id, { removedAt });
+        await audit(tx, user, 'day.unmark', 'dayMarks', id, `${m.kind} ${m.fromDay} - ${m.toDay}`);
+        return { ...m, removedAt };
+      });
+    },
+
     /* ---- Zapisy ---- */
 
     /** Dni i godziny, na które klient może się teraz zapisać. */
@@ -80,10 +119,10 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
       requirePermission(user, 'bike:read');
       const { booking } = await readSettings(store);
       if (!booking.enabled) return [];
-      const first = addDays(today(), booking.leadDays), taken = new Map<string, number>();
+      const first = addDays(today(), booking.leadDays), taken = new Map<string, number>(), marks = await marksOf(store);
       for (const a of await store.find('appointments', {})) if (takesPlace(a)) taken.set(a.day, (taken.get(a.day) ?? 0) + 1);
       return Array.from({ length: BOOKING_HORIZON_DAYS }, (_, i) => addDays(first, i)).flatMap((day) => {
-        const hours = slotsFor(booking, day).filter((h) => day > today() || h > shopHour(now()));
+        const hours = slotsFor(booking, day, marks).filter((h) => day > today() || h > shopHour(now()));
         const free = booking.dailyLimit - (taken.get(day) ?? 0);
         return hours.length && free > 0 ? [{ day, hours, free }] : [];
       });
@@ -100,7 +139,7 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
     async saveAppointment(user: User, raw: unknown): Promise<Appointment> {
       const manages = user.role !== 'client';
       requirePermission(user, manages ? 'workshop:manage' : 'booking:request');
-      const { id, ...input } = parse(saveAppointmentInput, raw);
+      const { id, staffNote, steps: chosen, ...input } = parse(saveAppointmentInput, raw);
       return store.transaction(async (tx) => {
         if (input.guest && !manages) throw new ServiceError('FORBIDDEN', 'Osobę bez konta może zapisać tylko serwis.');
         const bike = input.bicycleId ? await bicycleFor(user, input.bicycleId, tx) : null;
@@ -110,8 +149,12 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
           const { a } = await appointmentFor(user, id, tx);
           if (a.status !== 'REQUESTED' && a.status !== 'CONFIRMED') throw new ServiceError('CONFLICT', 'Tej wizyty nie można już zmienić.');
           if (a.bicycleId !== input.bicycleId) throw invalid('bicycleId', 'Wizyta dotyczy innego roweru');
-          const next: Appointment = { ...a, ...input, status: 'CONFIRMED' };
-          await tx.update('appointments', id, { ...input, status: 'CONFIRMED' });
+          if (input.day !== a.day) await mustBeOpen(tx, input.day);
+          const patch = { ...input, status: 'CONFIRMED' as const, staffNote: staffNote === undefined ? a.staffNote : staffNote || null, steps: a.steps };
+          // Zmiana usługi zmienia też jej krok, chyba że powstał już kosztorys.
+          if (input.service !== a.service && !a.estimateId && a.steps) { const price = findChoice(await readSettings(tx), input.service)?.price ?? null; patch.steps = a.steps.map((s) => (s.text === a.service ? { ...s, text: input.service, price } : s)); }
+          const next: Appointment = { ...a, ...patch };
+          await tx.update('appointments', id, patch);
           const moved = a.day !== next.day || a.hour !== next.hour;
           if (bike && (moved || a.status === 'REQUESTED')) await notify(tx, client(bike, moved ? 'Nowy termin serwisu' : 'Termin serwisu potwierdzony', `${next.service}, ${label(bike)}. Zapraszamy ${at(next)}.`), { outside: true });
           await audit(tx, user, 'appointment.update', 'appointments', id, `${a.day} ${a.hour} -> ${next.day} ${next.hour}, ${next.service}`);
@@ -124,18 +167,21 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
           if (await activeCard(tx, bike.id)) throw new ServiceError('CONFLICT', 'Ten rower jest teraz w serwisie.');
           const first = addDays(today(), booking.leadDays);
           if (input.day < first || input.day > addDays(first, BOOKING_HORIZON_DAYS - 1)) throw invalid('day', 'Wybierz dzień z listy');
-          const reason = closedReason(booking, input.day);
-          if (reason) throw invalid('day', `Tego dnia nie przyjmujemy rowerów: ${reason.toLowerCase()}`);
-          if (!slotsFor(booking, input.day).includes(input.hour) || (input.day === today() && input.hour <= shopHour(now()))) throw invalid('hour', 'Wybierz godzinę z listy');
+          const marks = await marksOf(tx), shut = closure(booking, input.day, marks);
+          if (shut) throw invalid('day', `Tego dnia nie przyjmujemy rowerów: ${shut.reason.toLowerCase()}`);
+          if (!slotsFor(booking, input.day, marks).includes(input.hour) || (input.day === today() && input.hour <= shopHour(now()))) throw invalid('hour', 'Wybierz godzinę z listy');
           if ((await tx.find('appointments', { day: input.day })).filter(takesPlace).length >= booking.dailyLimit) throw invalid('day', 'Ostatnie miejsce tego dnia właśnie zajęto. Wybierz inny dzień.');
         }
-        const a: Appointment = { id: newId(), ...input, status: manages ? 'CONFIRMED' : 'REQUESTED', reason: null, createdById: user.id, createdAt: stamp(), steps: null, estimateId: null };
+        if (manages) await mustBeOpen(tx, input.day);
+        const known = findChoice(await readSettings(tx), input.service);
+        const steps = manages && chosen ? chosen.map((s) => ({ ...s, id: newId() })) : known ? [{ id: newId(), text: known.name, price: known.price }] : null;
+        const a: Appointment = { id: newId(), ...input, status: manages ? 'CONFIRMED' : 'REQUESTED', reason: null, createdById: user.id, createdAt: stamp(), steps, estimateId: null, staffNote: (manages && staffNote) || null };
         await tx.insert('appointments', a);
         if (!bike) { /* Osoba bez konta nie dostaje powiadomień. */ }
         else if (manages) await notify(tx, client(bike, 'Umówiliśmy serwis', `${a.service}, ${label(bike)}. Zapraszamy ${at(a)}.`), { outside: true });
         else await notify(tx, staff(bike, 'Klient prosi o termin', `${a.service}, ${label(bike)}, ${at(a)}.${a.note ? ` Uwaga: ${a.note}` : ''}`));
         await audit(tx, user, 'appointment.create', 'appointments', a.id, `${a.day} ${a.hour}, ${a.service}`);
-        return a;
+        return visibleTo(user, a);
       });
     },
     async cancelAppointment(user: User, raw: unknown): Promise<Appointment> {
@@ -164,7 +210,7 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
         if (a.status === 'CANCELLED') throw new ServiceError('CONFLICT', 'Ta wizyta jest odwołana.');
         const before = a.steps ?? [], known = new Set(before.map((s) => s.id));
         const steps = input.steps.map((s) => ({ ...s, id: s.id && known.has(s.id) ? s.id : newId() }));
-        const items = stepItems(steps);
+        const items = stepItems(steps), staffNote = input.staffNote === undefined ? a.staffNote : input.staffNote || null;
         const linked = a.estimateId ? await tx.get('estimates', a.estimateId) : null;
         let estimateId = a.estimateId;
         if (linked?.status === 'DRAFT') {
@@ -183,11 +229,11 @@ export function createWorkshopService({ store, now, newId, guards }: ShopContext
           const fresh = new Map(steps.map((s) => [s.id, s.text])), old = new Map(before.map((s) => [s.id, s.text])), present = new Set(card.tasks.map((t) => t.id));
           // Wykonanego zadania nie usuwamy, a tekst poprawiony na karcie zostaje, jeśli krok się nie zmienił.
           const kept = card.tasks.filter((t) => t.doneAt || !old.has(t.id) || fresh.has(t.id)).map((t) => (fresh.has(t.id) && fresh.get(t.id) !== old.get(t.id) ? { ...t, text: fresh.get(t.id)! } : t));
-          await tx.update('serviceCards', card.id, { tasks: [...kept, ...steps.filter((s) => !old.has(s.id) && !present.has(s.id)).map((s) => ({ id: s.id, text: s.text, componentId: null, doneAt: null, doneBy: null }))] });
+          await tx.update('serviceCards', card.id, { ...(card.note === (a.staffNote ?? '') ? { note: staffNote ?? '' } : {}), tasks: [...kept, ...steps.filter((s) => !old.has(s.id) && !present.has(s.id)).map((s) => ({ id: s.id, text: s.text, componentId: null, doneAt: null, doneBy: null }))] });
         }
-        await tx.update('appointments', a.id, { steps, estimateId });
+        await tx.update('appointments', a.id, { steps, estimateId, staffNote });
         await audit(tx, user, 'appointment.plan', 'appointments', a.id, `Kroki: ${before.length} -> ${steps.length}`);
-        return { ...a, steps, estimateId };
+        return { ...a, steps, estimateId, staffNote };
       });
       return (await withPerson([saved]))[0]!;
     },

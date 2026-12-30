@@ -57,7 +57,7 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
   await page.getByRole('button', { name: 'Zapisz klienta', exact: true }).click();
   const quick = page.getByRole('dialog', { name: 'Zapis na serwis' });
   await quick.getByLabel('Imię lub nazwisko').fill(`Telefon ${tag}`);
-  await quick.getByLabel('Usługa').selectOption({ index: 1 });
+  await quick.getByLabel('Usługa').selectOption('Mały serwis');
   const today = new Date().toLocaleDateString('sv-SE');
   await quick.getByLabel('Dzień').fill(today);
   await quick.getByLabel('Godzina').fill('12:00');
@@ -68,14 +68,16 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
   await expect(page.locator('.visit', { hasText: `Telefon ${tag}` })).toBeVisible();
   await page.locator('.visit', { hasText: `Telefon ${tag}` }).click();
   const visit = page.getByRole('dialog', { name: 'Wizyta' });
-  await visit.getByRole('button', { name: 'Dodaj kroki' }).click();
-  await visit.getByLabel('Dodaj usługę z cennika').selectOption({ label: 'Odpowietrzanie hamulców, 80,00 zł' });
+  await visit.getByRole('button', { name: 'Edytuj kroki i notatkę' }).click();
+  await visit.getByLabel('Dodaj usługę z cennika').selectOption({ label: 'Zalanie i odpowietrzenie hamulców hydraulicznych, 80 zł' });
+  await visit.getByLabel('Notatka dla serwisanta').fill('Wymienić klocki, jeśli są zużyte.');
   await shot('2b-kroki');
   await visit.getByRole('button', { name: 'Zapisz kroki' }).click();
-  await expect(visit.locator('.total')).toContainText('80,00');
+  await expect(visit.locator('.total')).toContainText('280,00');
   await page.reload();
   await page.locator('.visit', { hasText: `Telefon ${tag}` }).click();
-  await expect(visit.locator('.total')).toContainText('80,00');
+  await expect(visit.locator('.total')).toContainText('280,00');
+  await expect(visit).toContainText('Wymienić klocki, jeśli są zużyte.');
   await shot('2c-kosztorys');
   await visit.getByRole('button', { name: 'Zamknij' }).click();
 
