@@ -32,3 +32,26 @@ test('wejście klienta zwiększa licznik', async ({ page }) => {
   await page.getByRole('navigation', { name: 'Widoki' }).getByRole('button', { name: 'Pulpit' }).click();
   await expect(visits).toHaveText(String(before + 1));
 });
+
+test('wykres 3D zmienia dane, obraca się i wybiera miesiąc, a bez WebGL zostaje płaski', async ({ page }) => {
+  const errors = await open(page, `${technician}#pulpit`, false);
+  const chart = page.locator('.bars'), read = chart.locator('.bars-read');
+  await chart.scrollIntoViewIfNeeded();
+  await expect(chart.locator('canvas')).toBeVisible();
+  await chart.getByRole('button', { name: 'Nowi', exact: true }).click();
+  const may = chart.getByRole('button', { name: 'maj 2026: konta klientów 1, rowery 2' });
+  await may.click();
+  await expect(read).toContainText('maj 2026');
+  await expect(may).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(1500);
+  const before = (await may.boundingBox())!, box = (await chart.locator('canvas').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 60); await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 90, box.y + 60, { steps: 5 }); await page.mouse.up();
+  await expect.poll(async () => Math.abs((await may.boundingBox())!.y - before.y)).toBeGreaterThan(2);
+  await expect(read).toContainText('maj 2026');
+  expect(errors).toEqual([]);
+
+  await page.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...a: unknown[]) { return kind.startsWith('webgl') ? null : (get as (...x: unknown[]) => unknown).call(this, kind, ...a); } as typeof get; });
+  await page.reload();
+  await expect(chart.locator('.chart')).toBeVisible();
+  await expect(chart.locator('canvas')).toHaveCount(0);
+});

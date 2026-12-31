@@ -1,18 +1,22 @@
-import { useId, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useId, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { useQuery } from '../../data/query';
+import { BRAND } from '../../domain/brand';
 import { BICYCLE_TYPE_LABELS, type BicycleType } from '../../domain/entities';
 import { monthsBetween, type PeriodSummary, type Rank, type Stats, type Summary } from '../../domain/stats';
 import { WEEKDAYS } from '../../domain/workshop';
+import { probeWebGL } from '../../engine/quality';
 import { formatDate, formatMoney, formatMonth, plural } from '../../ui/format';
 import { Icon } from '../../ui/Icon';
 import { QueryView } from '../../ui/primitives';
+import { Roll, useSeen } from '../../ui/Roll';
 import { useApp } from '../context';
+
+const BarScene = lazy(() => import('../../engine/BarScene'));
 
 const decimal = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 1 });
 const days = (n: number) => `${decimal.format(n)} ${n === 1 ? 'dzień' : Number.isInteger(n) ? 'dni' : 'dnia'}`;
 const SHORT = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
 const periodName = (p: string) => (p.length === 4 ? p : formatMonth(`${p}-01`));
-const share = (part: number, all: number) => (all ? `${Math.round((part / all) * 100)}%` : 'Brak danych');
 
 type Key = 'registered' | 'completed' | 'newClients' | 'newBikes' | 'visits';
 const LABELS: Record<Key, string> = { registered: 'Zarejestrowane serwisy', completed: 'Wykonane serwisy', newClients: 'Nowe konta klientów', newBikes: 'Nowe rowery', visits: 'Wejścia klientów' };
@@ -20,7 +24,7 @@ const KEYS = Object.keys(LABELS) as Key[];
 const shown = (v: number | null) => (v === null ? 'brak pomiaru' : decimal.format(v));
 
 function Tile({ label, value, children }: { label: string; value: string | number; children?: ReactNode }) {
-  return <div className="stat"><dt>{label}</dt><dd><strong>{value}</strong>{children}</dd></div>;
+  return <div className="stat"><dt>{label}</dt><dd><strong><Roll>{value}</Roll></strong>{children}</dd></div>;
 }
 
 function detail(key: Key, s: Summary, since: string | null): string | null {
@@ -35,7 +39,7 @@ function detail(key: Key, s: Summary, since: string | null): string | null {
 function Period({ title, rows, at, onMove, since, children }: { title: string; rows: PeriodSummary[]; at: number; onMove: (i: number) => void; since: string | null; children?: ReactNode }) {
   const now = rows[at]!, before = rows[at - 1], id = useId(), year = now.period.length === 4;
   return (
-    <section className="card glass" aria-labelledby={id}>
+    <section className="card liquid" aria-labelledby={id}>
       <div className="card-head">
         <h3 id={id}>{title}</h3>
         <div className="week-nav">
@@ -59,18 +63,52 @@ function ceiling(max: number) {
   for (let unit = 1; ; unit *= 10) for (const n of [2, 4, 6, 10]) if (n * unit >= max) return n * unit;
 }
 
-function YearChart({ title, series, year, months, picked, onPick }: { title: string; series: { key: Key; label: string }[]; year: string; months: Map<string, PeriodSummary>; picked: string; onPick: (month: string) => void }) {
-  const all = monthsBetween(`${year}-01`, `${year}-12`), top = ceiling(Math.max(...all.flatMap((m) => series.map((s) => months.get(m)?.[s.key] ?? 0))));
+interface Series { key: Key; label: string }
+interface ChartData { series: readonly Series[]; all: string[]; top: number; months: Map<string, PeriodSummary>; picked: string }
+const describe = (m: string, series: readonly Series[], row?: PeriodSummary) => `${periodName(m)}: ${row ? series.map((s) => `${s.label.toLowerCase()} ${shown(row[s.key])}`).join(', ') : 'brak danych'}`;
+const COLORS = [BRAND.accent, '#c98500'];
+const METRICS: { id: string; label: string; series: readonly Series[] }[] = [
+  { id: 'service', label: 'Serwisy', series: [{ key: 'registered', label: 'Zarejestrowane' }, { key: 'completed', label: 'Wykonane' }] },
+  { id: 'new', label: 'Nowi', series: [{ key: 'newClients', label: 'Konta klientów' }, { key: 'newBikes', label: 'Rowery' }] },
+  { id: 'visits', label: 'Wejścia', series: [{ key: 'visits', label: 'Wejścia klientów' }] },
+];
+
+function Switch<T extends string>({ label, options, value, onChange }: { label: string; options: readonly (readonly [T, string])[]; value: T; onChange: (v: T) => void }) {
   return (
-    <figure className="chart">
-      <figcaption><h4>{title}</h4>{series.length > 1 && <ul className="chart-legend">{series.map((s, i) => <li key={s.key} data-series={i + 1}>{s.label}</li>)}</ul>}</figcaption>
+    <div className="lens" role="group" aria-label={label} style={{ '--n': options.length, '--i': options.findIndex(([k]) => k === value) } as CSSProperties}>
+      {options.map(([k, text]) => <button key={k} type="button" aria-pressed={k === value} onClick={() => onChange(k)}>{text}</button>)}
+    </div>
+  );
+}
+
+function YearChart({ year, months, picked, onPick }: { year: string; months: Map<string, PeriodSummary>; picked: string; onPick: (month: string) => void }) {
+  const [metric, setMetric] = useState(METRICS[0]!.id), [hover, setHover] = useState<string | null>(null), [webgl, setWebgl] = useState(() => probeWebGL().ok);
+  const [still] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches), [ref, seen] = useSeen<HTMLElement>();
+  const { series } = METRICS.find((m) => m.id === metric)!, all = monthsBetween(`${year}-01`, `${year}-12`), top = ceiling(Math.max(...all.flatMap((m) => series.map((s) => months.get(m)?.[s.key] ?? 0))));
+  // Odczyt pod wykresem: miesiąc pod kursorem, wybrany albo ostatni w oglądanym roku.
+  const inYear = [hover, picked].find((m) => m && all.includes(m) && months.has(m)) ?? all.filter((m) => months.has(m)).at(-1)!, read = months.get(inYear);
+  return (
+    <figure className="bars" ref={ref}>
+      <figcaption><h4>Miesiące {year}</h4><Switch label="Dane na wykresie" options={METRICS.map((m) => [m.id, m.label] as const)} value={metric} onChange={setMetric} /></figcaption>
+      {!webgl ? <FlatChart {...{ series, all, top, months, picked, onPick }} /> : <Suspense fallback={<div className="bars-canvas" />}><BarScene
+        columns={all.map((m, i) => { const row = months.get(m); return { id: m, label: SHORT[i]!, description: describe(m, series, row), values: series.map((s) => row?.[s.key] ?? null), disabled: !row }; })}
+        colors={COLORS.slice(0, series.length)} top={top} picked={picked} still={still} play={seen} onPick={onPick} onHover={setHover} onContextLost={() => setWebgl(false)} /></Suspense>}
+      <div className="bars-read"><b>{periodName(inYear)}</b>{series.map((s, i) => <span key={s.key} data-series={i + 1}><strong><Roll>{read?.[s.key] ?? '–'}</Roll></strong> {s.label.toLowerCase()}</span>)}</div>
+    </figure>
+  );
+}
+
+/** Płaska wersja dla przeglądarek bez WebGL. */
+function FlatChart({ series, all, top, months, picked, onPick }: ChartData & { onPick: (month: string) => void }) {
+  return (
+    <div className="chart">
       <div className="chart-plot">
         <div className="chart-axis" aria-hidden="true"><span>{top}</span><span>{top / 2}</span><span>0</span></div>
         <ol>{all.map((m, i) => {
           const row = months.get(m), name = periodName(m);
           return (
             <li key={m} data-edge={i < 3 ? 'start' : i > 8 ? 'end' : undefined}>
-              <button type="button" disabled={!row} aria-pressed={m === picked} aria-label={`${name}: ${row ? series.map((s) => `${s.label.toLowerCase()} ${shown(row[s.key])}`).join(', ') : 'brak danych'}`} onClick={() => onPick(m)}>
+              <button type="button" disabled={!row} aria-pressed={m === picked} aria-label={describe(m, series, row)} onClick={() => onPick(m)}>
                 <span className="chart-bars">{series.map((s, n) => <i key={s.key} data-series={n + 1} style={{ height: `${((row?.[s.key] ?? 0) / top) * 100}%` }} />)}</span>
                 <span className="chart-month">{SHORT[i]}</span>
               </button>
@@ -78,7 +116,7 @@ function YearChart({ title, series, year, months, picked, onPick }: { title: str
             </li>);
         })}</ol>
       </div>
-    </figure>
+    </div>
   );
 }
 
@@ -97,28 +135,47 @@ function MonthTable({ rows }: { rows: PeriodSummary[] }) {
 }
 
 function Ranking({ title, rows, empty }: { title: string; rows: Rank[]; empty: string }) {
-  const max = Math.max(1, ...rows.map((r) => r.count));
+  const max = Math.max(1, ...rows.map((r) => r.count)), [ref, seen] = useSeen<HTMLElement>();
   return (
-    <section className="ranking">
+    <section className="ranking" ref={ref}>
       <h4>{title}</h4>
-      {rows.some((r) => r.count) ? <ul>{rows.map((r) => <li key={r.key}><span>{r.key}</span><b>{r.count}</b><i aria-hidden="true" style={{ width: `${(r.count / max) * 100}%` }} /></li>)}</ul> : <p className="muted">{empty}</p>}
+      {rows.some((r) => r.count) ? <ul>{rows.map((r) => <li key={r.key}><span>{r.key}</span><b><Roll>{r.count}</Roll></b><i aria-hidden="true"><i style={{ '--w': seen ? r.count / max : 0 } as CSSProperties} /></i></li>)}</ul> : <p className="muted">{empty}</p>}
     </section>
   );
 }
 
+/** Udział jako szklany pierścień. */
+function Ring({ label, part, all, empty }: { label: string; part: number; all: number; empty: string }) {
+  const [ref, seen] = useSeen<HTMLDivElement>(), value = all ? part / all : 0;
+  return (
+    <div className="ring" ref={ref}>
+      <dt>{label}</dt>
+      <dd>
+        <svg viewBox="0 0 120 120" aria-hidden="true" style={{ '--v': seen ? value : 0 } as CSSProperties}>
+          <circle className="ring-track" cx="60" cy="60" r="48" /><circle className="ring-inner" cx="60" cy="60" r="48" />
+          {value > 0 && <><circle className="ring-value" cx="60" cy="60" r="48" pathLength="100" /><circle className="ring-shine" cx="60" cy="60" r="50.500" pathLength="100" /></>}
+        </svg>
+        <strong><Roll>{all ? `${Math.round(value * 100)}%` : '–'}</Roll></strong>
+        <span>{all ? `${part} z ${all}` : empty}</span>
+      </dd>
+    </div>
+  );
+}
+
 function More({ s }: { s: Summary }) {
-  const facts: [string, string][] = [
-    ['Wartość zrealizowanych kosztorysów', s.estimatesDone ? `${formatMoney(s.estimatesValue)} (${s.estimatesDone})` : 'Brak'],
-    ['Kosztorysy zaakceptowane przez klientów', s.estimatesDecided ? `${share(s.estimatesAccepted, s.estimatesDecided)} (${s.estimatesAccepted} z ${s.estimatesDecided})` : 'Brak decyzji'],
-    ['Klienci z wykonanym serwisem', String(s.served)],
-    ['W tym powracający', s.served ? `${share(s.returning, s.served)} (${s.returning} z ${s.served})` : 'Brak'],
-    ['Zapisy zrobione przez klienta w aplikacji', s.bookings ? `${share(s.byClient, s.bookings)} (${s.byClient} z ${s.bookings})` : 'Brak zapisów'],
-    ['Zapisy osób bez konta', String(s.guests)],
-    ['Odwołane zapisy', s.bookings ? `${share(s.cancelled, s.bookings)} (${s.cancelled} z ${s.bookings})` : 'Brak zapisów'],
-    ['Wpisy w historii rowerów', String(s.entries)],
-  ];
   return (<>
-    <dl className="facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+    <dl className="stats">
+      <Tile label="Wartość zrealizowanych kosztorysów" value={s.estimatesDone ? formatMoney(s.estimatesValue) : '–'}><span>{s.estimatesDone ? plural(s.estimatesDone, 'kosztorys', 'kosztorysy', 'kosztorysów') : 'Brak zrealizowanych'}</span></Tile>
+      <Tile label="Klienci z wykonanym serwisem" value={s.served} />
+      <Tile label="Zapisy osób bez konta" value={s.guests} />
+      <Tile label="Wpisy w historii rowerów" value={s.entries} />
+    </dl>
+    <dl className="rings">
+      <Ring label="Zaakceptowane kosztorysy" part={s.estimatesAccepted} all={s.estimatesDecided} empty="Brak decyzji" />
+      <Ring label="Powracający klienci" part={s.returning} all={s.served} empty="Brak serwisów" />
+      <Ring label="Zapisy zrobione w aplikacji" part={s.byClient} all={s.bookings} empty="Brak zapisów" />
+      <Ring label="Odwołane zapisy" part={s.cancelled} all={s.bookings} empty="Brak zapisów" />
+    </dl>
     <div className="rankings">
       <Ranking title="Najczęściej zamawiane usługi" rows={s.services} empty="Brak zapisów w tym okresie." />
       <Ranking title="Najczęściej wymieniane części" rows={s.parts} empty="Brak wymian w tym okresie." />
@@ -136,7 +193,7 @@ function Dashboard({ stats }: { stats: Stats }) {
   const chart = { year: stats.years[y]!.period, months: byMonth, picked: stats.months[m]!.period, onPick: setMonth };
   const picked = { month: stats.months[m]!, year: stats.years[y]!, total: stats.total }[scope];
   return (<>
-    <section className="card glass" aria-labelledby="stats-now">
+    <section className="card liquid" aria-labelledby="stats-now">
       <h3 id="stats-now">Stan na dziś</h3>
       <dl className="stats">
         <Tile label="Klienci z kontem" value={stats.clients}><span>{stats.clientsActive} z zapisem lub serwisem w ostatnim roku</span></Tile>
@@ -148,28 +205,24 @@ function Dashboard({ stats }: { stats: Stats }) {
     </section>
     <Period title="Miesiąc" rows={stats.months} at={m} onMove={(i) => setMonth(stats.months[i]!.period)} since={stats.visitsSince} />
     <Period title="Rok" rows={stats.years} at={y} onMove={(i) => setYear(stats.years[i]!.period)} since={stats.visitsSince}>
-      <div className="charts">
-        <YearChart {...chart} title="Serwisy w miesiącach" series={[{ key: 'registered', label: 'Zarejestrowane' }, { key: 'completed', label: 'Wykonane' }]} />
-        <YearChart {...chart} title="Nowi w bazie" series={[{ key: 'newClients', label: 'Konta klientów' }, { key: 'newBikes', label: 'Rowery' }]} />
-        <YearChart {...chart} title="Wejścia klientów do aplikacji" series={[{ key: 'visits', label: 'Wejścia' }]} />
-      </div>
+      <YearChart {...chart} />
       <MonthTable rows={stats.months.filter((x) => x.period.startsWith(chart.year))} />
     </Period>
-    <section className="card glass" aria-labelledby="stats-more">
+    <section className="card liquid" aria-labelledby="stats-more">
       <div className="card-head">
         <h3 id="stats-more">Więcej liczb: {scope === 'total' ? 'od początku' : periodName((picked as PeriodSummary).period)}</h3>
-        <div className="segmented small" role="group" aria-label="Okres">{SCOPES.map(([k, label]) => <button key={k} type="button" aria-pressed={scope === k} onClick={() => setScope(k)}>{label}</button>)}</div>
+        <Switch label="Okres" options={SCOPES} value={scope} onChange={setScope} />
       </div>
       <More s={picked} />
     </section>
-    <section className="card glass" aria-labelledby="stats-bikes">
+    <section className="card liquid" aria-labelledby="stats-bikes">
       <h3 id="stats-bikes">Rowery klientów</h3>
       <div className="rankings">
         <Ranking title="Rodzaje" rows={stats.bikeTypes.map((r) => ({ ...r, key: BICYCLE_TYPE_LABELS[r.key as BicycleType] ?? r.key }))} empty="Nie ma jeszcze rowerów." />
         <Ranking title="Marki" rows={stats.brands} empty="Nie ma jeszcze rowerów." />
       </div>
     </section>
-    <details className="card glass stat-help">
+    <details className="card liquid stat-help">
       <summary>Jak to liczymy</summary>
       <dl className="facts">
         <div><dt>Zarejestrowane serwisy</dt><dd>Zapisy dodane do kalendarza w tym okresie, także na późniejszy termin i później odwołane, oraz rowery przyjęte bez zapisu.</dd></div>
@@ -181,13 +234,24 @@ function Dashboard({ stats }: { stats: Stats }) {
   </>);
 }
 
+/** Odblask na szkle podąża za kursorem, a kafel lekko się do niego przechyla. */
+function light(e: PointerEvent<HTMLElement>) {
+  if (e.pointerType !== 'mouse') return;
+  for (const el of [(e.target as Element).closest<HTMLElement>('.liquid'), (e.target as Element).closest<HTMLElement>('.stat')]) if (el) {
+    const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    el.style.setProperty('--mx', `${x * 100}%`); el.style.setProperty('--my', `${y * 100}%`);
+    el.style.setProperty('--rx', `${(0.5 - y) * 9}deg`); el.style.setProperty('--ry', `${(x - 0.5) * 9}deg`);
+  }
+}
+
 export function StatsPage() {
   const { repository, version } = useApp();
   const stats = useQuery('stats', () => repository.getStats(), version);
-  return (
-    <div className="page"><div className="page-inner wide">
+  return (<>
+    <div className="aurora" aria-hidden="true"><i /><i /><i /></div>
+    <div className="page" onPointerMove={light}><div className="page-inner wide">
       <div className="page-head"><div><h2>Pulpit</h2><p className="muted">Najważniejsze liczby serwisu w miesiącu, w roku i od początku.</p></div></div>
       <QueryView query={stats} lines={8}>{(s) => <Dashboard stats={s} />}</QueryView>
     </div></div>
-  );
+  </>);
 }
