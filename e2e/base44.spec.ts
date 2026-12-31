@@ -138,6 +138,15 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
   await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(100);
   await shot('5-klient');
   expect((await context.request.get(await img.evaluate((i: HTMLImageElement) => i.src), { headers: { cookie: '' } })).status()).toBe(401);
+  expect((await context.request.get(`${API}/stats`)).status()).toBe(403);
+  await signOut(page);
+
+  // Pulpit liczy dwóch klientów, którzy przed chwilą weszli do aplikacji.
+  await signIn(page, admin.login, admin.password);
+  await nav(page).getByRole('button', { name: 'Pulpit' }).click();
+  const visits = page.getByRole('region', { name: 'Miesiąc', exact: true }).locator('.stat', { hasText: 'Wejścia klientów' });
+  await expect.poll(async () => Number(await visits.locator('strong').textContent())).toBeGreaterThanOrEqual(2);
+  await shot('6-pulpit');
   expect(errors).toEqual([]);
 });
 
