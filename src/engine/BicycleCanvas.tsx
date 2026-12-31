@@ -1,6 +1,7 @@
 import { Canvas, useFrame } from '@react-three/fiber';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { NoToneMapping } from 'three';
+import './r3fCompat';
 import { useExplorer, useExplorerStore } from '../state/explorerStore';
 import { BikeView } from './BikeView';
 import { CameraRig } from './CameraRig';

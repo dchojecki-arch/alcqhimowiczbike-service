@@ -27,6 +27,7 @@ test('ekrany klienta i serwisanta spełniają automatyczne kryteria WCAG 2.1 AA'
   await go('Klienci'); await page.getByRole('button', { name: 'Dodaj rower' }).click(); await check('klienci');
   await page.getByRole('button', { name: 'Edytuj rower' }).first().click(); await check('edycja roweru');
   await go('Serwis'); await expect(page.getByLabel('Nazwa serwisu')).toBeVisible(); await check('ustawienia');
+  await go('Pulpit'); await expect(page.locator('.chart').first()).toBeVisible(); await check('pulpit');
   await page.getByRole('group', { name: 'Panel' }).getByRole('button', { name: 'Klient' }).click();
   await go('Kalendarz'); await page.locator('.month-grid button:enabled').first().click(); await check('zapis klienta');
 });

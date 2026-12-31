@@ -147,6 +147,8 @@ export async function buildDemoSnapshot(photos: DemoPhoto[] = [], today = new Da
     }));
   }
 
+  addPast(snap, shopDay(today));
+
   const store = new MemoryStore(snap);
   let clock = today;
   let n = 0;
@@ -172,6 +174,22 @@ export async function buildDemoSnapshot(photos: DemoPhoto[] = [], today = new Da
     return { id: `demo_photo_${i + 1}`, bicycleId: p.bicycleId, componentId: p.componentId, serviceOrderId: entry?.serviceOrderId ?? null, historyEntryId: entry?.id ?? null, imageUrl: p.url, thumbnailUrl: p.thumb, category: p.category, description: p.description, createdAt: `${p.date}T13:0${i % 10}:00.000Z`, authorId: DEMO_USERS.technician.id, authorName: DEMO_USERS.technician.name };
   });
   return out;
+}
+
+/** Dzień dodania roweru. Klient ma konto od pierwszego roweru. */
+const ADDED: Record<string, string> = { bic_mtb: '2026-03-14', bic_city: '2026-04-07', bic_nomodel: '2026-05-05', bic_trek: '2026-05-27', bic_ebike: '2026-06-10', bic_full: '2026-06-19', bic_road: '2026-07-18', bic_gravel: '2026-09-12' };
+/** Zakończone zlecenia dostają zapis w kalendarzu i wydaną kartę, a klienci wejścia do aplikacji. Dzięki temu „Pulpit" ma co liczyć. */
+function addPast(snap: Snapshot, today: string) {
+  const tech = DEMO_USERS.technician;
+  snap.audit.push(...Object.entries(ADDED).map(([id, day]) => ({ id: `demo_added_${id}`, at: `${day}T08:00:00.000Z`, actorId: tech.id, action: 'bicycle.create', entity: 'bicycles', entityId: id, detail: 'Dane demonstracyjne' })));
+  const closed = snap.orders.filter((o) => o.status === 'CLOSED' && addDays(o.openedAt, 4) < addDays(today, -30));
+  for (const [i, o] of closed.entries()) {
+    const service = ['Mały serwis', 'Duży serwis', 'Mały serwis', 'Serwis amortyzatora'][i % 4]!, booked = i % 3 !== 2, ready = addDays(o.openedAt, 1 + (i % 4));
+    if (booked) snap.appointments.push({ id: `demo_past_visit_${i}`, bicycleId: o.bicycleId, guest: null, service, note: '', day: o.openedAt, hour: '09:00', status: 'ARRIVED', reason: null, createdById: i % 2 ? tech.id : snap.bicycles.find((b) => b.id === o.bicycleId)!.customerId === 'cus_anna' ? DEMO_USERS.client.id : PIOTR.id, createdAt: `${addDays(o.openedAt, -3)}T10:00:00.000Z`, steps: null, estimateId: null, staffNote: null });
+    snap.serviceCards.push({ id: `demo_past_card_${i}`, bicycleId: o.bicycleId, number: o.number, appointmentId: booked ? `demo_past_visit_${i}` : null, serviceOrderId: o.id, status: 'RELEASED', receivedOn: o.openedAt, promisedOn: ready, mileage: 0, request: o.title, accessories: '', note: '', tasks: [], technicianId: tech.id, technicianName: tech.name, createdAt: `${o.openedAt}T08:00:00.000Z`, readyAt: `${ready}T14:00:00.000Z`, releasedAt: `${ready}T15:00:00.000Z` });
+  }
+  for (let i = 0, day = '2026-08-03'; day < today && i < 400; i++, day = addDays(day, 1 + (i % 3)))
+    snap.visits.push({ id: `demo_visit_${i}`, userId: i % 3 ? DEMO_USERS.client.id : PIOTR.id, at: `${day}T17:00:00.000Z` });
 }
 
 type Service = ReturnType<typeof createBikeService>;

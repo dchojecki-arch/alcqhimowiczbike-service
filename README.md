@@ -11,6 +11,7 @@ Aplikacja serwisu rowerowego. Klient loguje się numerem klienta i hasłem, a po
 | Paszport | gwarancja, przeglądy, PDF do sprzedaży | dodaje gwarancję i zapisuje przeglądy |
 | Pieczątki | karta lojalnościowa i nagrody | poprawia stan, wydaje nagrodę |
 | Klienci, Serwis | brak dostępu | dane klientów i rowerów, hasła, wiadomości, ustawienia i zasady zapisów |
+| Pulpit | brak dostępu, aplikacja liczy tylko wejścia | konta, rowery, zapisy, wykonane serwisy i wejścia klientów w miesiącu, w roku i od początku |
 
 Modele 3D: rower szosowy, gravelowy, górski sztywny, górski full, trekkingowy, miejski i elektryczny. Są poglądowe i nie przedstawiają żadnej marki.
 

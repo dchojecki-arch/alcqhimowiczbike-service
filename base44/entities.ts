@@ -5,7 +5,7 @@ import type { TableName } from '../src/backend/store';
 export const ENTITY: Record<TableName, string> = {
   users: 'Account', customers: 'Customer', bicycles: 'Bicycle', components: 'BikePart', orders: 'ServiceOrder', history: 'ServiceEntry', photos: 'Photo', recommendations: 'Recommendation', issues: 'Issue',
   audit: 'AuditLog', estimates: 'Estimate', warranties: 'Warranty', inspections: 'Inspection', loyaltyEvents: 'LoyaltyEvent', notifications: 'Notification', deliveries: 'Delivery', settings: 'ShopSettings',
-  appointments: 'Appointment', serviceCards: 'ServiceCard', dayMarks: 'DayMark', credentials: 'Credential', sessions: 'LoginSession', loginAttempts: 'LoginAttempt',
+  appointments: 'Appointment', serviceCards: 'ServiceCard', dayMarks: 'DayMark', visits: 'AppVisit', credentials: 'Credential', sessions: 'LoginSession', loginAttempts: 'LoginAttempt',
 };
 /** Pole `id` nadaje Base44, więc własny identyfikator trzymamy w `key`. */
 export const field = (column: string) => (column === 'id' ? 'key' : column);

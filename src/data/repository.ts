@@ -7,6 +7,7 @@ import type {
   Access, AddWarrantyInput, ChangePasswordInput, Channels, DeliveryView, CompleteInspectionInput, CreateBicycleInput, CustomerDetails, CustomerRow, DecideEstimateInput, Estimate, LoyaltyCard, LoyaltyInput, MessageInput, Notification,
   Passport, SaveComponentInput, SaveCustomerInput, SaveEstimateInput, ShopInfo, ShopSettings, Staff, StaffAccess, StaffInput, UpdateBicycleInput, WarrantyInspection, WarrantyView,
 } from '../domain/shop';
+import type { Stats } from '../domain/stats';
 import type {
   Appointment, AppointmentView, BookingDay, CancelAppointmentInput, Intake, ReceiveBicycleInput, RepairState, SaveAppointmentInput, SaveDayMarkInput, SaveVisitPlanInput, DayMark, SaveCardInput, ServiceCard, ServiceCardView, SetCardStatusInput, SetTaskInput,
 } from '../domain/workshop';
@@ -85,4 +86,7 @@ export interface BikeRepository {
   issueAccess(bicycleId: string): Promise<Access>;
   listStaff(): Promise<Staff[]>;
   saveStaff(input: StaffInput): Promise<StaffAccess>;
+  getStats(): Promise<Stats>;
+  /** Liczy wejście klienta. Dla serwisu nic nie robi. */
+  recordVisit(): Promise<{ ok: true }>;
 }

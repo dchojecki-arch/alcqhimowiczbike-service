@@ -29,6 +29,7 @@ export const COLUMNS: { [T in TableName]: Columns<Tables[T]> } = {
   settings: { id: 'text', data: 'json' },
   appointments: { id: 'text', bicycleId: 'text', guest: 'json', service: 'text', note: 'text', day: 'date', hour: 'text', status: 'text', reason: 'text', createdById: 'text', createdAt: 'time', steps: 'json', estimateId: 'text', staffNote: 'text' },
   dayMarks: { id: 'text', kind: 'text', employee: 'text', fromDay: 'date', toDay: 'date', note: 'text', createdById: 'text', createdAt: 'time', removedAt: 'time' },
+  visits: { id: 'text', userId: 'text', at: 'time' },
   serviceCards: {
     id: 'text', bicycleId: 'text', number: 'text', appointmentId: 'text', serviceOrderId: 'text', status: 'text', receivedOn: 'date', promisedOn: 'date', mileage: 'int',
     request: 'text', accessories: 'text', note: 'text', tasks: 'json', technicianId: 'text', technicianName: 'text', createdAt: 'time', readyAt: 'time', releasedAt: 'time',
