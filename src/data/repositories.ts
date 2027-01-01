@@ -68,6 +68,8 @@ function fromCall(call: Call): BikeRepository {
     createBicycle: (i) => call('createBicycle', {}, i),
     listStaff: () => call('listStaff'),
     saveStaff: (i) => call('saveStaff', {}, i),
+    getStats: () => call('getStats'),
+    recordVisit: () => call('recordVisit', {}, {}),
     issueAccess: (id) => call('issueAccess', {}, { id }),
   };
 }

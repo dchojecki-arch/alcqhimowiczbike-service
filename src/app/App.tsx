@@ -3,6 +3,7 @@ import { ServiceError } from '../backend/errors';
 import type { BikeRepository } from '../data/repository';
 import { useQuery } from '../data/query';
 import { BICYCLE_TYPE_LABELS, type BicycleOverview, type Permission } from '../domain/entities';
+import { VISIT_GAP_MS } from '../domain/stats';
 import { BicycleExplorer, downloadFile } from '../ui/BicycleExplorer';
 import type { Notify, SaveFile } from '../ui/context';
 import { Icon, type IconName } from '../ui/Icon';
@@ -21,9 +22,10 @@ const pages = {
   loyalty: lazy(() => import('./pages/Loyalty').then((m) => ({ default: m.LoyaltyPage }))),
   clients: lazy(() => import('./pages/Clients').then((m) => ({ default: m.ClientsPage }))),
   shop: lazy(() => import('./pages/Shop').then((m) => ({ default: m.ShopPage }))),
+  stats: lazy(() => import('./pages/Stats').then((m) => ({ default: m.StatsPage }))),
 };
 const NAV: [View, string, IconName, Permission?][] = [
-  ['bike', 'Rower', 'bike'], ['calendar', 'Kalendarz', 'calendar'], ['estimates', 'Kosztorysy', 'bill'], ['passport', 'Paszport', 'passport'], ['loyalty', 'Pieczątki', 'card'], ['clients', 'Klienci', 'users', 'shop:manage'], ['shop', 'Serwis', 'gear', 'shop:manage'],
+  ['bike', 'Rower', 'bike'], ['calendar', 'Kalendarz', 'calendar'], ['estimates', 'Kosztorysy', 'bill'], ['passport', 'Paszport', 'passport'], ['loyalty', 'Pieczątki', 'card'], ['clients', 'Klienci', 'users', 'shop:manage'], ['shop', 'Serwis', 'gear', 'shop:manage'], ['stats', 'Pulpit', 'chart', 'shop:manage'],
 ];
 
 interface ArtifactRuntime { use(name: 'downloads'): Promise<{ save(file: { filename: string; data: Blob }): Promise<unknown> }> }
@@ -73,7 +75,7 @@ function Entry({ backend, demoSwitch }: { backend: AppBackend; demoSwitch?: Demo
 
 /** Serwis bez żadnego roweru: serwisant może dodać pierwszego klienta i ustawić dane firmy. */
 const NO_BIKE: BicycleOverview = { bicycle: { id: '', customerId: '', number: '', brand: '', model: '', type: 'city-bike', serialNumber: null, frameNumber: null, year: null, mileage: 0, model3DId: null }, customerName: '' };
-const WITHOUT_BIKE: readonly View[] = ['calendar', 'clients', 'shop'];
+const WITHOUT_BIKE: readonly View[] = ['calendar', 'clients', 'shop', 'stats'];
 
 const viewFromHash = (): View => (Object.keys(VIEWS) as View[]).find((v) => `#${VIEWS[v]}` === location.hash) ?? 'bike';
 
@@ -95,6 +97,17 @@ function Shell({ backend, repository, onAgain, demoSwitch }: { backend: AppBacke
   useEffect(() => { const t = setInterval(() => { if (document.visibilityState === 'visible') notices.retry(); }, 60_000); return () => clearInterval(t); });
   const expired = [session, bikes, notices].some((q) => q.error instanceof ServiceError && q.error.code === 'UNAUTHENTICATED');
   useEffect(() => { if (expired) onAgain(); }, [expired, onAgain]);
+
+  // Serwer liczy najwyżej jedno wejście na pół godziny. Błąd pomiaru nie może przeszkodzić klientowi.
+  const isClient = session.data?.user.role === 'client';
+  useEffect(() => {
+    if (!isClient) return;
+    let sent = 0;
+    const count = () => { if (document.visibilityState !== 'visible' || Date.now() - sent < VISIT_GAP_MS) return; sent = Date.now(); repository.recordVisit().catch(() => {}); };
+    count();
+    document.addEventListener('visibilitychange', count);
+    return () => document.removeEventListener('visibilitychange', count);
+  }, [isClient, repository]);
 
   const go = useCallback((v: View) => { setView(v); if (viewFromHash() !== v) location.hash = VIEWS[v]; }, []);
   const open = useCallback<AppData['open']>((v, o) => { if (o?.bicycleId) setPicked(o.bicycleId); setPart(o?.componentId); setIntent(o?.intent ?? null); go(v); }, [go]);
@@ -130,7 +143,7 @@ function Shell({ backend, repository, onAgain, demoSwitch }: { backend: AppBacke
         {failed?.error && !expired && <div className="explorer-message"><ErrorNote error={failed.error} onRetry={failed.retry} /></div>}
         {bikes.data?.length === 0 && !empty && <div className="explorer-message"><div className="note"><p className="note-title">Nie masz jeszcze rowerów</p><p>Serwis doda rower przy pierwszej wizycie.</p></div></div>}
         {app && !Page && <BicycleExplorer key={`${app.overview.bicycle.id}/${part ?? ''}`} repository={repository} session={app.session} bicycleId={app.overview.bicycle.id} saveFile={saveFile} demo={app.demo} initialComponentId={part} onChange={refresh} />}
-        {app && Page && <Suspense fallback={<div className="page"><div className="page-inner"><Skeleton lines={6} /></div></div>}><Page key={shown === 'clients' || shown === 'shop' || shown === 'calendar' ? shown : `${shown}/${app.overview.bicycle.id}`} /></Suspense>}
+        {app && Page && <Suspense fallback={<div className="page"><div className="page-inner"><Skeleton lines={6} /></div></div>}><Page key={WITHOUT_BIKE.includes(shown) ? shown : `${shown}/${app.overview.bicycle.id}`} /></Suspense>}
         <div className="toast-region" role="status" aria-live="polite">{toast && <div key={toast.n} className="toast glass" data-tone={toast.tone}>{toast.text}<button type="button" className="icon-button" aria-label="Zamknij komunikat" onClick={() => setToast(null)}><Icon name="close" size={16} /></button></div>}</div>
       </main>
     </div>

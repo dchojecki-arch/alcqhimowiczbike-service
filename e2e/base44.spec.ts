@@ -54,6 +54,10 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
 
   // Kalendarz działa, zanim powstanie pierwszy klient.
   await nav(page).getByRole('button', { name: 'Kalendarz' }).click();
+  // Wizyta jest na dziś, więc w święto serwis najpierw otwiera ten dzień. Drugi projekt testów mógł go już otworzyć.
+  const now = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: /Dziś/ }) }), closed = now.getByRole('button', { name: /Otwórz ten dzień/ });
+  await expect(closed.or(now.getByRole('button', { name: /Zapisz klienta/ }))).toBeVisible();
+  if (await closed.isVisible()) { await closed.click(); await expect(closed).toHaveCount(0); }
   await page.getByRole('button', { name: 'Zapisz klienta', exact: true }).click();
   const quick = page.getByRole('dialog', { name: 'Zapis na serwis' });
   await quick.getByLabel('Imię lub nazwisko').fill(`Telefon ${tag}`);
@@ -138,6 +142,15 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
   await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(100);
   await shot('5-klient');
   expect((await context.request.get(await img.evaluate((i: HTMLImageElement) => i.src), { headers: { cookie: '' } })).status()).toBe(401);
+  expect((await context.request.get(`${API}/stats`)).status()).toBe(403);
+  await signOut(page);
+
+  // Pulpit liczy dwóch klientów, którzy przed chwilą weszli do aplikacji.
+  await signIn(page, admin.login, admin.password);
+  await nav(page).getByRole('button', { name: 'Pulpit' }).click();
+  const visits = page.getByRole('region', { name: 'Miesiąc', exact: true }).locator('.stat', { hasText: 'Wejścia klientów' });
+  await expect.poll(async () => Number(await visits.locator('strong').textContent())).toBeGreaterThanOrEqual(2);
+  await shot('6-pulpit');
   expect(errors).toEqual([]);
 });
 

@@ -26,7 +26,8 @@ const imageType = (b: Uint8Array) => (b[0] === 0xff ? 'image/jpeg' : b[0] === 0x
 export function privatePhotos(entities: Entities, files: Files, download: typeof fetch = (...a) => fetch(...a)): PhotoStorage & PhotoFiles {
   async function upload(name: string, dataUrl: string) {
     const [, type, body] = /^data:([^;]+);base64,(.+)$/s.exec(dataUrl)!;
-    return (await files.UploadPrivateFile({ file: new File([Buffer.from(body!, 'base64')], `${name}.${type!.split('/')[1]}`, { type }) })).file_uri;
+    const bytes = Uint8Array.from(atob(body!), (c) => c.charCodeAt(0));
+    return (await files.UploadPrivateFile({ file: new File([bytes], `${name}.${type!.split('/')[1]}`, { type }) })).file_uri;
   }
   return {
     async save(id, image, thumbnail) {

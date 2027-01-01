@@ -14,7 +14,7 @@ import { Logo } from '../src/ui/Logo';
 import { ErrorNote } from '../src/ui/primitives';
 import { createDemo, SHOWN, type Demo, type Role } from './backend';
 
-type MiniView = Exclude<View, 'clients' | 'shop'>;
+type MiniView = Exclude<View, 'clients' | 'shop' | 'stats'>;
 const NAV: [MiniView, string, IconName][] = [['bike', 'Rower', 'bike'], ['calendar', 'Kalendarz', 'calendar'], ['estimates', 'Kosztorysy', 'bill'], ['passport', 'Paszport', 'passport'], ['loyalty', 'Pieczątki', 'card']];
 const PAGES = { calendar: CalendarPage, estimates: EstimatesPage, passport: PassportPage, loyalty: LoyaltyPage };
 const ROLES: [Role, string][] = [['client', 'Klient'], ['technician', 'Serwisant']];
@@ -78,7 +78,7 @@ function Shell({ demo, onReset }: { demo: Demo; onReset: () => void }) {
     if (o?.bicycleId) setPicked(o.bicycleId);
     setPart(o?.componentId); setIntent(o?.intent ?? null); setView(v);
   }, []);
-  const open = useCallback<AppData['open']>((v, o) => go(v === 'clients' || v === 'shop' ? 'bike' : v, o), [go]);
+  const open = useCallback<AppData['open']>((v, o) => go(v === 'clients' || v === 'shop' || v === 'stats' ? 'bike' : v, o), [go]);
   const enter = (r: Role) => { setToast(null); setPart(undefined); setIntent(null); setRole(r); };
   useEffect(() => { if (view === 'loyalty' && role === 'client' && done.has('finish')) finish('stamp'); }, [view, role, done, finish]);
 

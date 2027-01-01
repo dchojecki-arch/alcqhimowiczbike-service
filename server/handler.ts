@@ -38,14 +38,14 @@ async function readJson(request: Request): Promise<unknown> {
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) throw new ServiceError('INVALID', 'Żądanie musi mieć typ application/json.');
   const site = request.headers.get('sec-fetch-site');
   if (site && site !== 'same-origin' && site !== 'none') throw new ServiceError('FORBIDDEN', 'Żądanie z innej strony zostało odrzucone.');
-  const chunks: Uint8Array[] = [];
-  let size = 0;
+  const decoder = new TextDecoder();
+  let text = '', size = 0;
   if (request.body) for await (const c of request.body as unknown as AsyncIterable<Uint8Array>) {
     size += c.length;
     if (size > MAX_BODY) throw new ServiceError('INVALID', 'Dane są za duże.');
-    chunks.push(c);
+    text += decoder.decode(c, { stream: true });
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new ServiceError('INVALID', 'Nieprawidłowy JSON.'); }
+  try { return JSON.parse(text + decoder.decode()); } catch { throw new ServiceError('INVALID', 'Nieprawidłowy JSON.'); }
 }
 
 /** Serwer HTTP oparty na standardowych Request i Response. Działa w Node, w funkcjach Vercel i w Supabase Edge. */

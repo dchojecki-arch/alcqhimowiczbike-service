@@ -8,8 +8,10 @@ import type { Channels } from '../domain/shop';
 import { needsAction, worstStatus, type ComponentStatus } from '../domain/status';
 import { ServiceError } from './errors';
 import { createGuards, parse } from './guards';
+import { currentVersions } from './history';
 import { canAccessBicycle, permissionsFor } from './permissions';
 import { createShopService } from './shopService';
+import { createStatsService } from './statsService';
 import { createWorkshopService } from './workshopService';
 import type { Store } from './store';
 
@@ -32,11 +34,6 @@ export interface ServiceDeps {
   resolveManifestUrl: (model3DId: string) => string | null;
 }
 
-/** Usuwa wpisy zastąpione korektą. */
-export function currentVersions(rows: ServiceHistoryEntry[]): ServiceHistoryEntry[] {
-  const superseded = new Set(rows.map((r) => r.supersedesId).filter(Boolean));
-  return rows.filter((r) => !superseded.has(r.id));
-}
 /** Od najnowszego. Przy tej samej dacie decyduje kolejność pierwszego zapisu. */
 const originalCreatedAt = (row: ServiceHistoryEntry, all: ServiceHistoryEntry[]): string => {
   let r = row;
@@ -156,6 +153,7 @@ export function createBikeService({ store, photos = inlinePhotoStorage, now = ()
   return {
     ...createShopService({ store, now, newId, guards, passwordIterations }),
     ...createWorkshopService({ store, now, newId, guards }),
+    ...createStatsService({ store, now, guards }),
 
     getSession(user: User): Session {
       return { user, permissions: permissionsFor(user.role) };

@@ -4,7 +4,7 @@ import type { BikeRepository } from '../data/repository';
 import type { BicycleOverview, Permission, Session } from '../domain/entities';
 import type { Notify, SaveFile } from '../ui/context';
 
-export const VIEWS = { bike: 'rower', calendar: 'kalendarz', estimates: 'kosztorysy', passport: 'paszport', loyalty: 'karta', clients: 'klienci', shop: 'serwis' } as const;
+export const VIEWS = { bike: 'rower', calendar: 'kalendarz', estimates: 'kosztorysy', passport: 'paszport', loyalty: 'karta', clients: 'klienci', shop: 'serwis', stats: 'pulpit' } as const;
 export type View = keyof typeof VIEWS;
 
 /** Co widok ma od razu otworzyć po przejściu z innego ekranu. */

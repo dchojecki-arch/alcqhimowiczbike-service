@@ -6,6 +6,7 @@ import {
 import {
   accessSchema, channelsSchema, deliveryViewSchema, customerDetailsSchema, customerRowSchema, estimateSchema, inspectionSchema, loyaltyCardSchema, notificationSchema, passportSchema, shopSettingsSchema, staffAccessSchema, staffSchema, warrantyViewSchema,
 } from '../domain/shop';
+import { statsSchema } from '../domain/stats';
 import { appointmentSchema, appointmentViewSchema, bookingDaySchema, dayMarkSchema, intakeSchema, repairStateSchema, serviceCardSchema, serviceCardViewSchema } from '../domain/workshop';
 import type { BikeService } from '../backend/bikeService';
 
@@ -72,5 +73,7 @@ export const ROUTES = {
   issueAccess: { method: 'POST', path: '/access', response: accessSchema, run: (s, u, _p, b) => s.issueAccess(u, b) },
   listStaff: { method: 'GET', path: '/staff', response: z.array(staffSchema), run: (s, u) => s.listStaff(u) },
   saveStaff: { method: 'POST', path: '/staff', response: staffAccessSchema, run: (s, u, _p, b) => s.saveStaff(u, b) },
+  getStats: { method: 'GET', path: '/stats', response: statsSchema, run: (s, u) => s.getStats(u) },
+  recordVisit: { method: 'POST', path: '/visits', response: z.object({ ok: z.literal(true) }), run: (s, u) => s.recordVisit(u) },
 } satisfies Record<string, Route>;
 export type RouteName = keyof typeof ROUTES;
