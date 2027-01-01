@@ -62,7 +62,7 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
   const quick = page.getByRole('dialog', { name: 'Zapis na serwis' });
   await quick.getByLabel('Imię lub nazwisko').fill(`Telefon ${tag}`);
   await quick.getByLabel('Usługa').selectOption('Mały serwis');
-  const today = new Date().toLocaleDateString('sv-SE');
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
   await quick.getByLabel('Dzień').fill(today);
   await quick.getByLabel('Godzina').fill('12:00');
   await shot('2a-szybki-zapis');

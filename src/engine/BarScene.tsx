@@ -3,7 +3,6 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { AdditiveBlending, CanvasTexture, NoToneMapping, type BufferAttribute, type Group, type Mesh } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import './r3fCompat';
 
 export interface BarColumn { id: string; label: string; /** Pełny opis dla czytnika ekranu. */ description: string; /** Null oznacza brak danych. */ values: (number | null)[]; disabled: boolean }
 export interface BarSceneProps {

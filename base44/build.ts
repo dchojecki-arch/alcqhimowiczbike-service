@@ -18,6 +18,11 @@ const SERVER: Record<string, string> = {
 };
 
 const list = async (dir: string): Promise<string[]> => (await readdir(join(root, dir), { recursive: true, withFileTypes: true })).filter((f) => f.isFile()).map((f) => relative(root, join(f.parentPath, f.name)));
+/**
+ * Edytor Base44 dopisuje do każdego elementu JSX znaczniki `data-*`. React Three Fiber bierze je za właściwości obiektów
+ * sceny i przerywa rysowanie, więc pliki sceny trafiają do projektu bez JSX i edytor nie ma do czego ich dopisać.
+ */
+const isScene = (f: string) => f.startsWith('src/engine/');
 const isCode = (f: string) => /\.tsx?$/.test(f);
 const files = (await Promise.all(FOLDERS.map((d) => list(`src/${d}`)))).flat().filter((f) => !SKIP.has(f) && !/\.(test|d)\.ts$/.test(f));
 const target = new Map<string, string>([...files.map((f) => [f, f.replace(/\.tsx?$/, '')] as const), ...Object.entries(SERVER)]);
@@ -44,7 +49,7 @@ for (const d of FOLDERS) await rm(join(out, 'src', d), { recursive: true, force:
 for (const [file, to] of target) {
   const body = await readFile(join(root, file));
   if (!isCode(file)) { await put(to, body); continue; }
-  const { outputText, diagnostics } = ts.transpileModule(body.toString(), { fileName: file, reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.Preserve, isolatedModules: true } });
+  const { outputText, diagnostics } = ts.transpileModule(body.toString(), { fileName: file, reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: isScene(file) ? ts.JsxEmit.ReactJSX : ts.JsxEmit.Preserve, isolatedModules: true } });
   if (diagnostics?.length) throw new Error(`${file}: ${ts.flattenDiagnosticMessageText(diagnostics[0]!.messageText, ' ')}`);
   await put(`${to}.${file.endsWith('x') ? 'jsx' : 'js'}`, aliased(outputText, file));
 }

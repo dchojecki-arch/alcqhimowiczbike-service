@@ -2,6 +2,9 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { open, pick, technician } from './helpers';
 
+// Dane demo i numery dokumentów zależą od dnia.
+test.beforeEach(({ page }) => page.clock.setFixedTime('2026-12-28T09:00:00Z'));
+
 test('ekrany klienta i serwisanta spełniają automatyczne kryteria WCAG 2.1 AA', async ({ page }) => {
   test.slow();
   await page.emulateMedia({ reducedMotion: 'reduce' });

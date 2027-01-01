@@ -7,6 +7,9 @@ const view = (p: Page, name: string) => p.getByRole('navigation', { name: 'Widok
 /** Przełącza konto bez odświeżania strony, bo dane demo żyją w pamięci karty. */
 const as = (p: Page, role: 'Klient' | 'Serwisant') => p.getByRole('group', { name: 'Panel' }).getByRole('button', { name: role }).click();
 
+// Dane demo i numery dokumentów zależą od dnia.
+test.beforeEach(({ page }) => page.clock.setFixedTime('2026-12-28T09:00:00Z'));
+
 test('przed logowaniem widać marki, usługi i kontakt, a wejście wymaga numeru klienta i hasła', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Autoryzowany dealer' })).toContainText('Cannondale');
