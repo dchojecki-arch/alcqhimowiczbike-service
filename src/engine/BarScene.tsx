@@ -7,7 +7,7 @@ import './r3fCompat';
 
 export interface BarColumn { id: string; label: string; /** Pełny opis dla czytnika ekranu. */ description: string; /** Null oznacza brak danych. */ values: (number | null)[]; disabled: boolean }
 export interface BarSceneProps {
-  columns: BarColumn[]; colors: readonly string[]; top: number; picked: string; still: boolean;
+  columns: BarColumn[]; colors: readonly string[]; top: number; /** Opis wartości na osi. */ axis(value: number): string; /** Liczby nad słupkami. Długie kwoty nachodziłyby na siebie. */ valueLabels: boolean; picked: string; still: boolean;
   /** Animacja wejścia czeka, aż wykres będzie widoczny. Przyciski miesięcy działają od razu. */
   play: boolean;
   onPick(id: string): void; onHover(id: string | null): void; onContextLost(): void;
@@ -77,7 +77,7 @@ function Rig({ yaw, tall, spread, still, play, children }: { yaw: React.RefObjec
   return <group ref={turn} rotation-y={now.current}>{children}</group>;
 }
 
-function Bars({ columns, colors, top, picked, still, play, onPick, onHover, yaw, dragged }: Omit<BarSceneProps, 'onContextLost'> & { yaw: React.RefObject<number>; dragged: React.RefObject<boolean> }) {
+function Bars({ columns, colors, top, axis, valueLabels, picked, still, play, onPick, onHover, yaw, dragged }: Omit<BarSceneProps, 'onContextLost'> & { yaw: React.RefObject<number>; dragged: React.RefObject<boolean> }) {
   const { width, height } = useThree((s) => s.size), narrow = width < 640;
   // Na wąskim ekranie słupki są wyższe, żeby różnice pozostały czytelne.
   const tall = Math.min(9, Math.max(4.2, (13.8 * height) / width - 2.6));
@@ -97,7 +97,7 @@ function Bars({ columns, colors, top, picked, still, play, onPick, onHover, yaw,
       <mesh position={[0, -0.09, 0.12]}><boxGeometry args={[floor, 0.16, 1.7]} /><meshPhysicalMaterial color="#1a2a33" transparent opacity={0.55} roughness={0.12} clearcoat={1} envMapIntensity={0.9} /></mesh>
       {[0, 0.5, 1].map((t) => <group key={t} position={[0, t * tall, -0.62]}>
         <mesh><boxGeometry args={[floor, 0.018, 0.018]} /><meshBasicMaterial color="#ffffff" transparent opacity={t ? 0.16 : 0.3} /></mesh>
-        <Html center position={[-floor / 2 - 0.35, 0, 0]} zIndexRange={[1, 0]} className="bars-axis" aria-hidden="true">{top * t}</Html>
+        <Html center position={[-floor / 2 - 0.35, 0, 0]} zIndexRange={[1, 0]} className="bars-axis" aria-hidden="true">{axis(top * t)}</Html>
       </group>)}
       {columns.map((c, i) => {
         const chosen = c.id === picked, x = (i - 5.5) * spread;
@@ -105,7 +105,7 @@ function Bars({ columns, colors, top, picked, still, play, onPick, onHover, yaw,
         return (
           <group key={c.id} position-x={x}>
             {chosen && <mesh position={[0, 0.004, 0.12]} rotation-x={-Math.PI / 2}><planeGeometry args={[0.96 * spread, 1.66]} /><meshBasicMaterial color="#ffffff" transparent opacity={0.13} depthWrite={false} /></mesh>}
-            {colors.map((color, k) => <Bar key={k} x={(k - (n - 1) / 2) * (w + 0.06)} width={w} color={color} value={c.values[k] ?? null} height={play ? ((c.values[k] ?? 0) / top) * tall : 0} glow={glow} strong={chosen} still={still} delay={0.12 + i * 0.05 + k * 0.03} showValue={!narrow || chosen} />)}
+            {colors.map((color, k) => <Bar key={k} x={(k - (n - 1) / 2) * (w + 0.06)} width={w} color={color} value={c.values[k] ?? null} height={play ? ((c.values[k] ?? 0) / top) * tall : 0} glow={glow} strong={chosen} still={still} delay={0.12 + i * 0.05 + k * 0.03} showValue={valueLabels && (!narrow || chosen)} />)}
             <mesh position={[0, tall / 2, 0]} onClick={pick} onPointerOver={(e) => { e.stopPropagation(); if (!c.disabled && e.pointerType === 'mouse') onHover(c.id); }} onPointerOut={() => onHover(null)}><boxGeometry args={[0.98 * spread, tall, 1.2]} /><meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} /></mesh>
             <Html center position={[0, -0.1, 1.45]} zIndexRange={[4, 3]}><button type="button" className="bars-month" disabled={c.disabled} aria-pressed={chosen} aria-label={c.description} onClick={() => onPick(c.id)} onFocus={() => onHover(c.id)} onBlur={() => onHover(null)}>{c.label}</button></Html>
           </group>);

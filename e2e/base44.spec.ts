@@ -54,6 +54,10 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
 
   // Kalendarz działa, zanim powstanie pierwszy klient.
   await nav(page).getByRole('button', { name: 'Kalendarz' }).click();
+  // Wizyta jest na dziś, więc w święto serwis najpierw otwiera ten dzień. Drugi projekt testów mógł go już otworzyć.
+  const now = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: /Dziś/ }) }), closed = now.getByRole('button', { name: /Otwórz ten dzień/ });
+  await expect(closed.or(now.getByRole('button', { name: /Zapisz klienta/ }))).toBeVisible();
+  if (await closed.isVisible()) { await closed.click(); await expect(closed).toHaveCount(0); }
   await page.getByRole('button', { name: 'Zapisz klienta', exact: true }).click();
   const quick = page.getByRole('dialog', { name: 'Zapis na serwis' });
   await quick.getByLabel('Imię lub nazwisko').fill(`Telefon ${tag}`);

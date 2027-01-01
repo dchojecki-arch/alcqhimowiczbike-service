@@ -27,6 +27,10 @@ export const summarySchema = z.object({
   served: count, returning: count,
   /** Średnio dni od przyjęcia roweru do końca naprawy. */
   repairDays: z.number().min(0).nullable(),
+  /** Kwoty w groszach. Kosztorysy utworzone w okresie, także szkice i odrzucone, oraz część z nich przyjęta przez klientów. */
+  quotes: count, quotesValue: count, quotesAccepted: count,
+  /** Wartość wykonanych serwisów. `unpriced` to serwisy bez żadnej zapisanej ceny. */
+  completedValue: count, unpriced: count,
   /** Suma zrealizowanych kosztorysów w groszach. */
   estimatesDone: count, estimatesValue: count, estimatesDecided: count, estimatesAccepted: count,
   entries: count,
@@ -65,6 +69,25 @@ export function rank(labels: readonly string[], limit = TOP): Rank[] {
   return [...n].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key, 'pl')).slice(0, limit);
 }
 
+/**
+ * Cena wykonanego serwisu. Najpierw kosztorysy tej naprawy, a gdy ich nie ma, ceny usług z wizyty albo koszty wpisów z tej karty.
+ * Źródeł nie sumujemy, bo opisują tę samą pracę. Jeden kosztorys należy tylko do jednej karty. Null oznacza brak ceny.
+ */
+export function cardPrices(s: Pick<StatsSource, 'cards' | 'appointments' | 'estimates' | 'history'>): Map<string, number | null> {
+  const visits = new Map(s.appointments.map((a) => [a.id, a])), used = new Set(s.appointments.flatMap((a) => a.estimateId ?? [])), out = new Map<string, number | null>();
+  const finished = s.cards.flatMap((c) => { const at = c.readyAt ?? c.releasedAt; return at ? [{ c, at }] : []; }).sort((a, b) => a.at.localeCompare(b.at));
+  for (const { c, at } of finished) {
+    const visit = visits.get(c.appointmentId ?? ''), on = dayOf(at);
+    const own = s.estimates.filter((e) => (e.id === visit?.estimateId ? e.status !== 'REJECTED'
+      : e.bicycleId === c.bicycleId && !used.has(e.id) && (e.status === 'ACCEPTED' || e.status === 'COMPLETED') && dayOf(e.createdAt) <= on && (!e.completedAt || dayOf(e.completedAt) >= c.receivedOn)));
+    for (const e of own) used.add(e.id);
+    const steps = visit?.steps?.flatMap((x) => x.price ?? []) ?? [], costs = s.history.filter((h) => h.serviceOrderId === c.serviceOrderId).flatMap((h) => h.cost ?? []);
+    const prices = own.length ? own.map(estimateTotal) : steps.length ? steps : costs;
+    out.set(c.id, prices.length ? prices.reduce((a, b) => a + b, 0) : null);
+  }
+  return out;
+}
+
 const dayOf = (at: string) => shopDay(new Date(at));
 export const monthsBetween = (from: string, to: string) => {
   const out: string[] = [];
@@ -86,10 +109,12 @@ export function computeStats(s: StatsSource): Stats {
 
   const bookings = s.appointments.map((a) => ({ a, on: dayOf(a.createdAt) }));
   const walkIns = s.cards.filter((c) => !c.appointmentId);
-  const done = s.cards.flatMap((c) => { const at = c.readyAt ?? c.releasedAt; return at ? [{ on: dayOf(at), from: c.receivedOn, client: owner.get(c.bicycleId) ?? c.bicycleId }] : []; });
+  const prices = cardPrices(s);
+  const done = s.cards.flatMap((c) => { const at = c.readyAt ?? c.releasedAt; return at ? [{ on: dayOf(at), price: prices.get(c.id) ?? null, from: c.receivedOn, client: owner.get(c.bicycleId) ?? c.bicycleId }] : []; });
   const firstDone = new Map<string, string>();
   for (const d of done) if (d.on < (firstDone.get(d.client) ?? '9')) firstDone.set(d.client, d.on);
   const finished = s.estimates.flatMap((e) => (e.completedAt ? [{ on: dayOf(e.completedAt), value: estimateTotal(e) }] : []));
+  const quotes = s.estimates.map((e) => ({ on: dayOf(e.createdAt), value: estimateTotal(e), accepted: e.status === 'ACCEPTED' || e.status === 'COMPLETED' }));
   const decided = s.estimates.flatMap((e) => (e.decidedAt ? [{ on: dayOf(e.decidedAt), accepted: e.status !== 'REJECTED' }] : []));
   const visits = s.visits.map((v) => ({ on: dayOf(v.at), userId: v.userId }));
   const work = s.history.filter((h) => h.serviceType !== 'STATUS_CHANGE');
@@ -103,6 +128,7 @@ export function computeStats(s: StatsSource): Stats {
     for (const d of ready) served.set(d.client, (served.get(d.client) ?? 0) + 1);
     const values = finished.filter((e) => within(e.on)), answers = decided.filter((e) => within(e.on)), seen = visits.filter((v) => within(v.on));
     const measured = visitsSince !== null && visitsSince.slice(0, period.length) <= period;
+    const made = quotes.filter((q) => within(q.on)), total = (rows: { value: number }[]) => rows.reduce((a, r) => a + r.value, 0);
     const days = ready.map((d) => Math.max(0, (Date.parse(d.on) - Date.parse(d.from)) / 86_400_000));
     const weekdays = Array.from({ length: 7 }, () => 0);
     for (const a of booked) if (a.status !== 'CANCELLED') weekdays[weekday(a.day)]!++;
@@ -114,7 +140,9 @@ export function computeStats(s: StatsSource): Stats {
       received: s.cards.filter((c) => within(c.receivedOn)).length, completed: ready.length,
       served: served.size, returning: [...served].filter(([c, n]) => n > 1 || !within(firstDone.get(c))).length,
       repairDays: days.length ? Math.round((days.reduce((a, b) => a + b, 0) / days.length) * 10) / 10 : null,
-      estimatesDone: values.length, estimatesValue: values.reduce((a, e) => a + e.value, 0), estimatesDecided: answers.length, estimatesAccepted: answers.filter((e) => e.accepted).length,
+      quotes: made.length, quotesValue: total(made), quotesAccepted: total(made.filter((q) => q.accepted)),
+      completedValue: ready.reduce((a, d) => a + (d.price ?? 0), 0), unpriced: ready.filter((d) => d.price === null).length,
+      estimatesDone: values.length, estimatesValue: total(values), estimatesDecided: answers.length, estimatesAccepted: answers.filter((e) => e.accepted).length,
       entries: entries.length,
       visits: measured ? seen.length : null, visitors: measured ? new Set(seen.map((v) => v.userId)).size : null,
       // Jedna wizyta może obejmować kilka usług. Kroki bez ceny to praca warsztatu, a nie usługa.
@@ -125,7 +153,7 @@ export function computeStats(s: StatsSource): Stats {
   };
 
   const current = s.today.slice(0, 7);
-  const first = [...clientDays, ...bikeDays, ...bookings.map((b) => b.on), ...s.cards.map((c) => c.receivedOn), ...finished.map((e) => e.on), ...visits.map((v) => v.on)]
+  const first = [...clientDays, ...bikeDays, ...bookings.map((b) => b.on), ...s.cards.map((c) => c.receivedOn), ...finished.map((e) => e.on), ...quotes.map((q) => q.on), ...visits.map((v) => v.on)]
     .reduce<string>((m, d) => (d && d < m ? d : m), s.today).slice(0, 7);
   const months = monthsBetween(first, current), years = [...new Set(months.map((m) => m.slice(0, 4)))];
   const yearAgo = `${Number(s.today.slice(0, 4)) - 1}${s.today.slice(4)}`;

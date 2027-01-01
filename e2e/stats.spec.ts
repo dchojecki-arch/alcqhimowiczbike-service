@@ -38,6 +38,8 @@ test('wykres 3D zmienia dane, obraca się i wybiera miesiąc, a bez WebGL zostaj
   const chart = page.locator('.bars'), read = chart.locator('.bars-read');
   await chart.scrollIntoViewIfNeeded();
   await expect(chart.locator('canvas')).toBeVisible();
+  await chart.getByRole('button', { name: 'Kwoty', exact: true }).click();
+  await expect(chart.getByRole('button', { name: /^wrzesień 2026: kosztorysy 89 zł, wykonane serwisy [\d\s,]+ zł$/ })).toHaveCount(1);
   await chart.getByRole('button', { name: 'Nowi', exact: true }).click();
   const may = chart.getByRole('button', { name: 'maj 2026: konta klientów 1, rowery 2' });
   await may.click();
