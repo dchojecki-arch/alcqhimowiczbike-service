@@ -10,6 +10,7 @@ import { COMPONENT_REGISTRY } from '../../src/domain/registry';
 import type { BikeSpec, TracedFrame } from '../models/bike';
 import { writeModel } from '../models/write';
 import { dataUrl, openPage } from './browser';
+import { locateCloseUps, makeDecals } from './decals';
 import { cameraMatrix, fit, PIVOT } from './fit';
 import { readInput } from './input';
 import { traceFrame } from './trace';
@@ -24,7 +25,8 @@ await mkdir(out, { recursive: true });
 const { data, base, photos } = await readInput(input);
 const { browser, page } = await openPage();
 const urls = await Promise.all(photos.map((p) => dataUrl(join(photosDir, p.plik))));
-const sizes = await page.evaluate((list) => Promise.all(list.map(async (src) => { const i = new Image(); i.src = src; await i.decode(); return [i.naturalWidth, i.naturalHeight] as [number, number]; })), urls);
+const sizesOf = async (files: string[]) => page.evaluate((list) => Promise.all(list.map(async (src) => { const i = new Image(); i.src = src; await i.decode(); return [i.naturalWidth, i.naturalHeight] as [number, number]; })), await Promise.all(files.map((f) => dataUrl(join(photosDir, f)))));
+const sizes = await sizesOf(photos.map((p) => p.plik));
 // Pion, poziom i zmniejszona kopia są w porządku, przycięte zdjęcie nie: ogniskowa liczy się od dłuższego boku.
 const ratio = (s: [number, number]) => Math.max(...s) / Math.min(...s);
 const odd = photos.filter((_, i) => Math.abs(ratio(sizes[i]!) / ratio(sizes[0]!) - 1) > 0.01);
@@ -34,7 +36,9 @@ const result = fit(photos, base, sizes);
 const shape = result.shape;
 const traced: TracedFrame | undefined = data.rama_ze_zdjecia && traceFrame(data.rama_ze_zdjecia, result.poses);
 const spec: BikeSpec = { ...base, ...shape, traced };
-await writeModel(spec, { dir: out, label: data.nazwa, demo: false, copyright: data.nazwa, thumbnail: null, bicycleType: data.typ });
+const closeUps = locateCloseUps(data.zblizenia, spec, result, await sizesOf(data.zblizenia.map((c) => c.plik)));
+const decals = await makeDecals(data.naklejki, spec, [...result.poses, ...closeUps], page, (plik) => dataUrl(join(photosDir, plik)));
+await writeModel(spec, { dir: out, label: data.nazwa, demo: false, copyright: data.nazwa, thumbnail: null, bicycleType: data.typ }, decals);
 
 const mm = (k: keyof typeof result.shape) => `${Math.round(result.shape[k] * 1000)} mm ± ${Math.max(1, Math.round(result.deviation[k] * 1000))}`;
 const deg = (k: 'ha' | 'sa') => `${result.shape[k].toFixed(1)}° ± ${result.deviation[k].toFixed(1)}`;
@@ -88,6 +92,6 @@ for (const name of ['skos', 'lewa', 'prawa', 'przod']) {
 }
 await studio.browser.close();
 
-const report = { id: data.id, wymiary: Object.fromEntries(wymiary), blad_px: Number(result.rms.toFixed(2)), ogniskowa_px: Math.round(result.focal), blad_na_zdjeciu: Object.fromEntries(result.perPhoto.map((p) => [p.plik, Number(p.rms.toFixed(1))])), najgorsze_punkty: result.worst.map((w) => `${w.photo} ${w.name}: ${w.px.toFixed(1)} px`), rower: shape, rama: traced };
+const report = { id: data.id, wymiary: Object.fromEntries(wymiary), blad_px: Number(result.rms.toFixed(2)), ogniskowa_px: Math.round(result.focal), blad_na_zdjeciu: Object.fromEntries(result.perPhoto.map((p) => [p.plik, Number(p.rms.toFixed(1))])), najgorsze_punkty: result.worst.map((w) => `${w.photo} ${w.name}: ${w.px.toFixed(1)} px`), zblizenia: Object.fromEntries(closeUps.map((c) => [c.plik, `${c.rms.toFixed(1)} px (${c.errors.map((e) => e.toFixed(0)).join(', ')}), ogniskowa ${Math.round(c.focal)} px`])), rower: shape, rama: traced };
 await writeFile(join(out, 'raport.json'), JSON.stringify(report, null, 2) + '\n');
 console.log(JSON.stringify(report, null, 2));

@@ -49,7 +49,10 @@ const TINTED = new Set(['paint', 'black', 'carbon', 'alu', 'plastic', 'accent', 
 
 export interface ModelInfo { dir: string; label: string; demo: boolean; copyright: string; thumbnail: string | null; bicycleType?: string }
 
-export async function writeModel(spec: BikeSpec, info: ModelInfo) {
+/** Kawałek powierzchni części z obrazem: napis albo naklejka ze zdjęcia. Obraz to PNG z przezroczystością. */
+export interface Decal { part: string; name: string; position: number[]; normal: number[]; uv: number[]; index: number[]; png: Uint8Array }
+
+export async function writeModel(spec: BikeSpec, info: ModelInfo, decals: Decal[] = []) {
   const b = buildBike(spec);
   const doc = new Document();
   doc.getRoot().getAsset().generator = 'bike-service-3d-explorer/scripts/models';
@@ -63,7 +66,7 @@ export async function writeModel(spec: BikeSpec, info: ModelInfo) {
   const palette: Record<string, Mat> = { ...MATERIALS, paint: { ...spec.paint, clearcoat: 1 }, accent: { color: spec.accent, metal: 0.8, rough: 0.3 } };
   const mats = new Map<string, ReturnType<typeof doc.createMaterial>>();
   const material = (base: string, id: string) => {
-    const tint = TINTED.has(base) ? spec.finish?.[id] : undefined;
+    const tint = spec.finish?.[`${id}.${base}`] ?? (TINTED.has(base) ? spec.finish?.[id] : undefined);
     const name = tint ? `${base}_${id}` : base;
     let m = mats.get(name);
     if (!m) {
@@ -73,6 +76,16 @@ export async function writeModel(spec: BikeSpec, info: ModelInfo) {
       if (d.emissive) m.setEmissiveFactor(linear(d.emissive)).setExtension('KHR_materials_emissive_strength', strength.createEmissiveStrength().setEmissiveStrength(1.4));
       if (d.clearcoat) m.setExtension('KHR_materials_clearcoat', clearcoat.createClearcoat().setClearcoatFactor(d.clearcoat).setClearcoatRoughnessFactor(0.12));
       mats.set(name, m);
+    }
+    return m;
+  };
+  const pictures = new Map<string, ReturnType<typeof doc.createMaterial>>();
+  const picture = (d: Decal) => {
+    let m = pictures.get(d.name);
+    if (!m) {
+      m = doc.createMaterial(`napis_${d.name}`).setBaseColorTexture(doc.createTexture(d.name).setImage(d.png).setMimeType('image/png')).setMetallicFactor(0).setRoughnessFactor(0.45).setAlphaMode('BLEND');
+      m.getBaseColorTextureInfo()!.setWrapS(33071).setWrapT(33071);
+      pictures.set(d.name, m);
     }
     return m;
   };
@@ -98,6 +111,12 @@ export async function writeModel(spec: BikeSpec, info: ModelInfo) {
         .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(merged.getAttribute('position').array)).setBuffer(buffer))
         .setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(merged.getAttribute('normal').array)).setBuffer(buffer))
         .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(merged.index!.array)).setBuffer(buffer)));
+    }
+    for (const d of decals.filter((q) => q.part === id)) {
+      const array = (type: 'VEC3' | 'VEC2', list: number[]) => doc.createAccessor().setType(type).setArray(new Float32Array(list)).setBuffer(buffer);
+      triangles += d.index.length / 3;
+      mesh.addPrimitive(doc.createPrimitive().setMaterial(picture(d)).setAttribute('POSITION', array('VEC3', d.position.map((n, i) => n - part.pivot[i % 3]!))).setAttribute('NORMAL', array('VEC3', d.normal)).setAttribute('TEXCOORD_0', array('VEC2', d.uv))
+        .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(d.index)).setBuffer(buffer)));
     }
     // Kwantyzacja zmienia transformację węzła z siatką, dlatego punkt obrotu trzyma węzeł nadrzędny.
     const pivot = doc.createNode(name).setTranslation(part.pivot);

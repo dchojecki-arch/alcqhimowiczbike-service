@@ -21,7 +21,7 @@ export function traceFrame(input: Input, poses: Fit['poses']): TracedFrame {
   const s = input.zawieszenie;
   return {
     tubes: input.rury.map((t) => ({
-      part: t.czesc, mirrored: t.obie_strony,
+      part: t.czesc, mirrored: t.obie_strony, ...(t.material === 'guma' ? { material: 'plastic' as const } : {}),
       stations: t.punkty.map(([x, y, h], i) => {
         const zMm = each(t.z_mm, i, t.punkty.length, `${t.czesc}, z_mm`);
         const q = on(t.plik, [x, y], zMm);

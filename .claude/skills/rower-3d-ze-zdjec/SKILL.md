@@ -11,7 +11,7 @@ Ty oglądasz zdjęcia i wskazujesz punkty. Skrypt liczy wymiary i położenie ap
 
 ## Zdjęcia
 
-Najlepiej 10–12 zdjęć: oba boki na wprost, przód, tył i cztery skosy, a do tego 2–4 ujęcia z góry pod skosem. Minimum to oba boki i jeden skos z całym rowerem, plus zbliżenia. Na zbliżeniach sprawdza się napęd, hamulce i napisy na oponie, ale nie wpisuje się ich do `zdjecia`.
+Najlepiej 10–12 zdjęć: oba boki na wprost, przód, tył i cztery skosy, a do tego 2–4 ujęcia z góry pod skosem. Minimum to oba boki i jeden skos z całym rowerem, plus zbliżenia. Na zbliżeniach sprawdza się napęd, hamulce i napisy na oponie, a wpisuje się je do `zblizenia`, nie do `zdjecia`.
 
 - Jeden aparat, obiektyw 1×, bez zoomu i bez przycinania. Pion i poziom można mieszać. Inne proporcje boków zatrzymują skrypt.
 - Cały rower w kadrze, z odległości 2–3 m. Kierownica może być skręcona inaczej na każdym zdjęciu, skrypt to liczy.
@@ -67,7 +67,7 @@ Lewa i prawa strona są liczone od rowerzysty. Napęd jest po prawej.
 }
 ```
 
-`typ` to `id` z `scripts/models/specs.ts` i daje wartości początkowe. Pełna lista pól jest w `scripts/from-photos/input.ts`, a identyfikatory części do `kolory` w `src/domain/registry.ts`. Kolor bierz z części równo oświetlonej, nie z odblasku ani z cienia.
+`typ` to `id` z `scripts/models/specs.ts` i daje wartości początkowe. Pełna lista pól jest w `scripts/from-photos/input.ts`, a identyfikatory części do `kolory` w `src/domain/registry.ts`. Klucz `część.materiał`, na przykład `rear_spokes.steel`, zmienia tylko jeden materiał części (lista w `scripts/models/materials.ts`). Kolor bierz z części równo oświetlonej, nie z odblasku ani z cienia.
 
 ## Nietypowa rama
 
@@ -93,11 +93,33 @@ Gięte rury, rama karbonowa i zawieszenie z damperem pod rurą górną nie wyjd�
 - `szerokosc_mm` to wymiar w poprzek roweru. Oceń go na zdjęciu z przodu lub z góry.
 - `z_mm` to odległość od środka roweru: ujemna po lewej, dodatnia po prawej. Podaj ją dla rur tylnego trójkąta.
 - Główka ramy, mufa suportu i haki powstają same. Rura ma w nie wchodzić, a nie kończyć się przed nimi.
-- Przydatne `cechy` przy rowerach górskich: `straightFork`, `stanchions`, `sidewall`, `barSweep` (cofnięcie końców kierownicy w metrach), `pulleys` (rolki przerzutki względem osi koła).
+- Gumowa osłona na rurze to druga rura o nieco większej grubości z `"material": "guma"`.
+- Przydatne `cechy` przy rowerach górskich: `straightFork`, `stanchions`, `sidewall`, `directMount` (zębatka wprost na korbie), `crankAngle`, `blackCassette`, `wireless` (przerzutka z baterią), `dropper`, `barSweep` (cofnięcie końców kierownicy w metrach), `pulleys` (rolki przerzutki względem osi koła).
+
+## Napisy i naklejki
+
+Dodaj je po dopasowaniu wymiarów i kształtu ramy, bo leżą na gotowym modelu.
+
+```json
+"zblizenia": [
+  { "plik": "07.png", "pary": [{ "tu": [213, 167], "tam": { "plik": "01.png", "punkt": [440, 234], "z_mm": 39 }, "czesc": "rocker_link" }] }
+],
+"naklejki": [
+  { "nazwa": "fox-lewa", "czesc": "suspension_fork", "miejsce": { "plik": "08.png", "rogi": [[266.4, 349], [290, 285], [303, 308], [282.5, 356]] }, "maska": { "wg": "jasnosc", "od": 75, "do": 125 } },
+  { "nazwa": "logo", "czesc": "down_tube", "miejsce": { "plik": "08.png", "rogi": [[417, 180.5], [507, 310.5], [492, 321], [402, 191]] }, "litery": { "kolor": "#94a065", "ksztalty": [[[0.1, 0], [0.3, 0], [0.2, 1], [0, 1]]] }, "druga_strona": true }
+]
+```
+
+- `rogi`: lewy górny, prawy górny, prawy dolny, lewy dolny, tak jak czyta się napis. `miejsce` mówi, gdzie napis leży na rowerze, `obraz` (opcjonalnie) skąd wziąć ostrzejszą wersję. Oba czworokąty muszą obejmować to samo.
+- Duże, proste logo odrysuj jako `litery`: krawędzie są ostre nawet przy małym zdjęciu. Drobne napisy i kolorowe naklejki bierz ze zdjęcia, z `maska` (ciemne lub jasne litery na gładkim tle) albo `obrys` (kształt naklejki).
+- `maska` z `zoltosc` oddziela żółty i beżowy od szarości, bieli i czerni. Zmierz wartości pikseli przed ustawieniem `od` i `do`.
+- `kopie` powtarzają napis z opony na drugim kole, `druga_strona` powtarza logo po drugiej stronie ramy.
+- `zblizenia` służą do wskazywania miejsc widocznych tylko z bliska. Potrzeba co najmniej 5 par, lepiej 8–10, rozłożonych po całym zdjęciu. Błąd w `raport.json` powyżej około 10 px zwykle oznacza źle dobraną parę.
+- Napis z małego zdjęcia będzie rozmyty. Poproś o oryginał z telefonu zamiast kopii z komunikatora.
 
 ## Granice
 
-- Model nie pokazuje rys, naklejek, napisów ani stanu zużycia. Nie nadaje się na dowód stanu roweru przy przyjęciu.
+- Model pokazuje tylko te napisy i naklejki, które wpisano. Nie pokazuje rys ani stanu zużycia. Nie nadaje się na dowód stanu roweru przy przyjęciu.
 - Cargo, tandemy i rowery składane wymagają najpierw rozbudowy generatora.
 - Szerokość rur w poprzek roweru jest oceniona na oko, bo z boku jej nie widać.
 - Podany błąd `±` zakłada dobry rozmiar koła. Zły rozmiar skaluje wszystkie wymiary.

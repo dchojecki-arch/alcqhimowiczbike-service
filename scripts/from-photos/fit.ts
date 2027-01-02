@@ -78,11 +78,17 @@ export function projector(p: Pose, f: number, size: V2) {
   };
 }
 
-/** Punkt roweru w płaszczyźnie z = const, który widać w danym pikselu. Trzecia liczba to metry na piksel. */
-export function onPlane(p: Pose, f: number, size: V2, px: V2, z = 0): V3 {
+/** Promień z aparatu przez dany piksel. Kierunek nie jest znormalizowany: jego długość w głąb wynosi 1. */
+export function rayThrough(p: Pose, f: number, size: V2, px: V2): { eye: V3; dir: V3 } {
   const m = cameraMatrix(p);
   const ray = [0, 1, 2].map((i) => (m[0][i]! * (px[0] - size[0] / 2)) / f - (m[1][i]! * (px[1] - size[1] / 2)) / f - m[2][i]!) as V3;
   const eye = [0, 1, 2].map((i) => PIVOT[i]! - m[0][i]! * p[3] - m[1][i]! * p[4] + m[2][i]! * p[5]) as V3;
+  return { eye, dir: ray };
+}
+
+/** Punkt roweru w płaszczyźnie z = const, który widać w danym pikselu. Trzecia liczba to metry na piksel. */
+export function onPlane(p: Pose, f: number, size: V2, px: V2, z = 0): V3 {
+  const { eye, dir: ray } = rayThrough(p, f, size, px);
   const t = (z - eye[2]) / ray[2];
   return [eye[0] + ray[0] * t, eye[1] + ray[1] * t, t / f];
 }
@@ -142,6 +148,20 @@ function minimise(fn: (x: number[]) => number[], x0: number[], step: number[], i
     if (!ok) break;
   }
   return { x, c, H };
+}
+
+/** Położenie i ogniskowa aparatu dla zbliżenia, na którym widać znane już punkty roweru. */
+export function locate(points: V3[], px: V2[], size: V2, focal0: number) {
+  const k = Math.max(...size) / 1200;
+  const fn = (x: number[]) => { const pr = projector(x as Pose, focal0 * Math.exp(x[6]!), size); return [...points.flatMap((p, i) => { const q = pr(p); return soft([q[0] - px[i]![0], q[1] - px[i]![1]], 15 * k); }), x[6]! * 4]; };
+  const step = new Array<number>(7).fill(1e-4);
+  let best: { x: number[]; c: number } | null = null;
+  for (let a = 0; a < 12; a++) for (const pitch of [0.05, 0.6, 1.1]) for (const d of [0.9, 1.8]) {
+    const r = minimise(fn, [(a * Math.PI) / 6, pitch, 0, 0, 0, d, 0], step, 60);
+    if (!best || r.c < best.c) best = r;
+  }
+  const focal = focal0 * Math.exp(best!.x[6]!), pose = best!.x.slice(0, 6) as Pose, pr = projector(pose, focal, size);
+  return { pose, focal, errors: points.map((p, i) => { const q = pr(p); return Math.hypot(q[0] - px[i]![0], q[1] - px[i]![1]); }) };
 }
 
 /** Punkt wskazany źle ma ograniczony wpływ na wynik (funkcja Hubera). */

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 export interface ViewerData { glb: string; czesci: Record<string, string>; wymiary: [string, string][] }
@@ -46,9 +46,22 @@ function view(name: string) {
 }
 function resize() { const w = host.clientWidth, h = host.clientHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 
-const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(Uint8Array.from(atob(data.glb), (c) => c.charCodeAt(0)).buffer, '');
+/** Napisy wczytujemy z adresów data:, bo strona z podglądem może zabraniać adresów blob:. */
+const pictures = (parser: GLTFParser) => ({
+  name: 'napisy',
+  async loadTexture(index: number) {
+    const json = parser.json as { textures: { source: number }[]; images: { bufferView: number; mimeType: string }[] };
+    const image = json.images[json.textures[index]!.source]!;
+    const bytes = new Uint8Array(await parser.getDependency('bufferView', image.bufferView) as ArrayBuffer);
+    let s = ''; for (const c of bytes) s += String.fromCharCode(c);
+    const t = await new THREE.TextureLoader().loadAsync(`data:${image.mimeType};base64,${btoa(s)}`);
+    t.flipY = false; t.anisotropy = 8;
+    return t;
+  },
+});
+const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register(pictures).parseAsync(Uint8Array.from(atob(data.glb), (c) => c.charCodeAt(0)).buffer, '');
 const bike = gltf.scene;
-bike.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = o.receiveShadow = true; } });
+bike.traverse((o) => { if (o instanceof THREE.Mesh) { const flat = (o.material as THREE.Material).transparent; o.castShadow = !flat; o.receiveShadow = true; if (flat) (o.material as THREE.Material).depthWrite = false; } });
 scene.add(bike);
 /** Co setny wierzchołek wystarcza, żeby znać obrys roweru. */
 const hull: THREE.Vector3[] = [];
