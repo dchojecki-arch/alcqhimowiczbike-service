@@ -11,6 +11,8 @@
     "test": "vitest run",
     "e2e": "playwright test --trace off",
     "models": "tsx scripts/models/generate.ts",
+    "rower:siatka": "tsx scripts/from-photos/grid.ts",
+    "rower:model": "tsx scripts/from-photos/build.ts",
     "models:photos": "node scripts/models/photos.mjs",
     "konto": "tsx server/createTechnician.ts",
     "dev:http": "VITE_DATA_MODE=http vite"

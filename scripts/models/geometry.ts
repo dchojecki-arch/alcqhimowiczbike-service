@@ -47,18 +47,24 @@ export function hullOutline(g: THREE.BufferGeometry): Outline {
 }
 
 export interface Station { p: P; rx: number; ry?: number }
-interface LoftOptions { seg?: number; exp?: number; up?: P; samples?: number; crease?: number }
+interface LoftOptions { seg?: number; exp?: number; up?: P; samples?: number; crease?: number; smooth?: boolean }
 
 /** Rura o zmiennym, superelipytycznym przekroju. `ry` to promień w kierunku `up`, `rx` w bok. */
-export function loft(stations: Station[], { seg = 18, exp = 2, up = [0, 0, 1], samples, crease = 38 }: LoftOptions = {}): Piece {
+export function loft(stations: Station[], { seg = 18, exp = 2, up = [0, 0, 1], samples, crease = 38, smooth = false }: LoftOptions = {}): Piece {
   let list = stations.map((s) => ({ p: v(s.p), rx: s.rx, ry: s.ry ?? s.rx }));
   if (samples && stations.length > 2) {
     const curve = new THREE.CatmullRomCurve3(list.map((s) => s.p), false, 'centripetal');
-    const n = list.length - 1;
+    const n = list.length - 1, src = list;
+    /** Grubość prowadzona gładko przez kolejne przekroje. Bez tego rura o wielu przekrojach faluje. */
+    const flow = (k: number, t: number, r: 'rx' | 'ry') => {
+      const q = [k - 1, k, k + 1, k + 2].map((i) => src[THREE.MathUtils.clamp(i, 0, n)]![r]) as [number, number, number, number];
+      return q[1] + 0.5 * t * (q[2] - q[0] + t * (2 * q[0] - 5 * q[1] + 4 * q[2] - q[3] + t * (3 * (q[1] - q[2]) + q[3] - q[0])));
+    };
     list = Array.from({ length: samples + 1 }, (_, i) => {
       const f = (i / samples) * n;
       const k = Math.min(Math.floor(f), n - 1);
       const t = f - k;
+      if (smooth) return { p: curve.getPoint(i / samples), rx: flow(k, t, 'rx'), ry: flow(k, t, 'ry') };
       const s = t * t * (3 - 2 * t);
       return { p: curve.getPoint(i / samples), rx: THREE.MathUtils.lerp(list[k]!.rx, list[k + 1]!.rx, s), ry: THREE.MathUtils.lerp(list[k]!.ry, list[k + 1]!.ry, s) };
     });

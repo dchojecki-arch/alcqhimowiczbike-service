@@ -78,6 +78,10 @@ npx playwright install chromium && npm run e2e
 
 Profile iPhone, iPad i Android to emulacja w Chromium. Modele, osoby, wpisy i zdjęcia w wersji demonstracyjnej są zmyślone.
 
+## Model 3D roweru klienta ze zdjęć
+
+`npm run rower:model -- folder/rower.json` składa klikalny model z punktów wskazanych na 10–12 zdjęciach. Cały przebieg, łącznie ze wskazywaniem punktów, opisuje skill `.claude/skills/rower-3d-ze-zdjec`.
+
 ## Dokumentacja
 
 - [Plan, wdrożenie i ryzyka](docs/PLAN.md)
