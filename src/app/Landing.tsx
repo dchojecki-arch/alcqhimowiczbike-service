@@ -9,7 +9,7 @@ import type { AppBackend } from './backend';
 const Missing = ({ children }: { children: string }) => <span className="missing">{children}</span>;
 
 const BENEFITS = [
-  ['Rower w 3D', 'Klikasz część i widzisz jej stan, historię i zdjęcia.'],
+  ['Rower w 3D', 'Klikasz część i widzisz jej stan, historię i zdjęcia. Model ze zdjęć Twojego roweru zamówisz jako usługę płatną.'],
   ['Kosztorys do akceptacji', 'Naprawa rusza dopiero po Twojej zgodzie.'],
   ['Cyfrowy paszport roweru', 'Historia, kosztorysy i przeglądy w jednym PDF, także do sprzedaży. Usługa płatna.'],
   ['Karta lojalnościowa', 'Pieczątki za wizyty zbierają się same.'],

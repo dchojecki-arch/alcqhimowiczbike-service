@@ -51,9 +51,13 @@ async function fetchWithProgress(url: string, signal: AbortSignal, onProgress: (
   return out.buffer;
 }
 
-export async function loadBikeModel(manifestUrl: string, signal: AbortSignal, onProgress: (p: number) => void): Promise<BikeModel> {
-  const manifest = await loadManifest(manifestUrl, signal);
-  const base = new URL(manifestUrl, document.baseURI);
+/** Opis modelu wykonanego dla konkretnego roweru. Części rozpoznajemy po nazwach siatek z rejestru, więc wystarcza sam plik GLB. */
+const ownManifest = (file: string): ModelManifest => ({ id: 'own', version: '1', label: 'Model tego roweru', bicycleType: '', demo: false, file, schematic: null, thumbnail: null, transform: { rotation: [0, 0, 0], scale: 1 }, components: {} });
+
+/** `ownUrl` wskazuje model wykonany dla konkretnego roweru i zastępuje model z manifestu. */
+export async function loadBikeModel(manifestUrl: string | null, ownUrl: string | null, signal: AbortSignal, onProgress: (p: number) => void): Promise<BikeModel> {
+  const manifest = ownUrl ? ownManifest(ownUrl) : await loadManifest(manifestUrl!, signal);
+  const base = new URL(ownUrl ? document.baseURI : manifestUrl!, document.baseURI);
   const buffer = await fetchWithProgress(new URL(manifest.file, base).href, signal, onProgress);
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);

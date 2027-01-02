@@ -39,6 +39,8 @@ export interface BicycleExplorerProps {
   demo?: boolean;
   /** Część zaznaczona na starcie, na przykład z kosztorysu. */
   initialComponentId?: string;
+  /** Otwiera ofertę modelu „Twój rower w 3D”. Bez niej panel roweru nie pokazuje przycisku. */
+  onOrderModel?: () => void;
   /** Wywoływane po każdym zapisie w eksploratorze. */
   onChange?: () => void;
 }
@@ -68,7 +70,7 @@ export function BicycleExplorer(props: BicycleExplorerProps) {
   return <Loaded key={`${session.user.id}/${bicycleId}`} {...props} overview={overview} parts={parts.data} version={version} refresh={refresh} />;
 }
 
-function Loaded({ repository, session, overview, parts, version, refresh, saveFile = downloadFile, demo = false, initialComponentId }: BicycleExplorerProps & { overview: BicycleOverview; parts: ComponentSummary[]; version: number; refresh: () => void }) {
+function Loaded({ repository, session, overview, parts, version, refresh, saveFile = downloadFile, demo = false, initialComponentId, onOrderModel }: BicycleExplorerProps & { overview: BicycleOverview; parts: ComponentSummary[]; version: number; refresh: () => void }) {
   const [webgl] = useState(probeWebGL);
   const [store] = useState(() => {
     const hints = navigator as Navigator & { deviceMemory?: number };
@@ -111,7 +113,7 @@ function Loaded({ repository, session, overview, parts, version, refresh, saveFi
   return (
     <ExplorerContext value={store}>
       <ExplorerDataContext value={data}>
-        <Layout webgl={webgl.ok} demo={demo} onModel={setModel} onManifest={setManifest} model={model} />
+        <Layout webgl={webgl.ok} demo={demo} onModel={setModel} onManifest={setManifest} model={model} onOrderModel={onOrderModel} />
         <div className="toast-region" role="status" aria-live="polite">{toast && <div key={toast.n} className="toast glass" data-tone={toast.tone}>{toast.text}<button type="button" className="icon-button" aria-label="Zamknij komunikat" onClick={() => setToast(null)}><Icon name="close" size={16} /></button></div>}</div>
       </ExplorerDataContext>
     </ExplorerContext>
@@ -120,7 +122,7 @@ function Loaded({ repository, session, overview, parts, version, refresh, saveFi
 
 type Layout = 'desktop' | 'tablet' | 'phone';
 
-function Layout({ webgl, demo, model, onModel, onManifest }: { webgl: boolean; demo: boolean; model: BikeModel | null; onModel: (m: BikeModel | null) => void; onManifest: (m: ModelManifest) => void }) {
+function Layout({ webgl, demo, model, onModel, onManifest, onOrderModel }: { onOrderModel?: () => void; webgl: boolean; demo: boolean; model: BikeModel | null; onModel: (m: BikeModel | null) => void; onManifest: (m: ModelManifest) => void }) {
   const store = useExplorerStore();
   const selectedId = useExplorer((s) => s.selectedId);
   const panel = useExplorer((s) => s.panel);
@@ -177,7 +179,7 @@ function Layout({ webgl, demo, model, onModel, onManifest }: { webgl: boolean; d
   }, [selectedId, sideVisible, layout, reduced]);
 
   const openBook = useCallback(() => setBook(true), []);
-  const detail = selectedId ? <ComponentPanel componentId={selectedId} /> : <BikePanel onBook={openBook} />;
+  const detail = selectedId ? <ComponentPanel componentId={selectedId} /> : <BikePanel onBook={openBook} onModel={onOrderModel} />;
 
   return (
     <section ref={root} className="explorer" data-layout={layout} data-list={listVisible || undefined} aria-label="Eksplorator roweru"
@@ -232,7 +234,7 @@ function Viewport({ webgl, layout, model, onModel, onManifest }: { webgl: boolea
   const [attempt, setAttempt] = useState(0);
   const labels = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
-  const url = source.data?.manifestUrl ?? null;
+  const schematicUrl = source.data?.manifestUrl ?? null, ownUrl = source.data?.ownModelUrl ?? null, url = ownUrl ?? schematicUrl;
 
   const leavesOf = useCallback((id: string) => leafIds(id).filter((l) => components.has(l)), [components]);
   const resolvePick = useCallback((id: string) => { const p = scope === 'group' ? parentAssembly(id) : undefined; return p && components.has(p.componentId) ? p.componentId : id; }, [scope, components]);
@@ -263,12 +265,12 @@ function Viewport({ webgl, layout, model, onModel, onManifest }: { webgl: boolea
       {url && renderer === '3d' && webgl && (
         <SceneBoundary key={attempt} onError={lost}>
           <Suspense fallback={null}>
-            <BicycleCanvas manifestUrl={url} attempt={attempt} data={scene} labelLayer={labels} labelColumns={columns} labelVersion={`${mode}/${labelIds.join()}/${labelIds.map(statusOf).join()}`} reducedMotion={reduced} onContextLost={lost} onModel={onModel} />
+            <BicycleCanvas manifestUrl={schematicUrl} ownUrl={ownUrl} attempt={attempt} data={scene} labelLayer={labels} labelColumns={columns} labelVersion={`${mode}/${labelIds.join()}/${labelIds.map(statusOf).join()}`} reducedMotion={reduced} onContextLost={lost} onModel={onModel} />
           </Suspense>
         </SceneBoundary>
       )}
       {url && renderer === '3d' && model && <LabelLayer layer={labels} ids={labelIds} hotspots={hotspots} columns={columns} />}
-      {url && renderer === '2d' && <Schematic manifestUrl={url} leavesOf={leavesOf} resolvePick={resolvePick} onManifest={onManifest} />}
+      {url && renderer === '2d' && <Schematic manifestUrl={schematicUrl} leavesOf={leavesOf} resolvePick={resolvePick} onManifest={onManifest} />}
       {url && renderer === '3d' && (state.status === 'loading' || state.status === 'idle') && <div className="loading glass" role="status"><span>Wczytywanie modelu</span><progress max={1} value={state.status === 'loading' && state.progress > 0 ? state.progress : undefined} /></div>}
       {renderer === '3d' && state.status === 'error' && <div className="stage-note"><div className="note note-error" role="alert"><p className="note-title">Nie udało się wczytać modelu 3D</p><p>{state.message} Historia i dane części są nadal dostępne.</p><div className="row wrap"><button type="button" className="button" onClick={() => setAttempt((a) => a + 1)}>Spróbuj ponownie</button><button type="button" className="button" onClick={() => store.getState().set({ renderer: '2d' })}>Pokaż schemat</button></div></div></div>}
       {renderer === '2d' && !webgl && <p className="stage-caption">Ta przeglądarka nie wyświetla grafiki 3D. Schemat i lista dają dostęp do wszystkich danych.</p>}

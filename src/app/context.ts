@@ -8,7 +8,7 @@ export const VIEWS = { bike: 'rower', calendar: 'kalendarz', estimates: 'kosztor
 export type View = keyof typeof VIEWS;
 
 /** Co widok ma od razu otworzyć po przejściu z innego ekranu. */
-export type Intent = 'book' | 'receive' | 'cards';
+export type Intent = 'book' | 'receive' | 'cards' | 'model';
 export interface AppData {
   repository: BikeRepository; session: Session; overview: BicycleOverview; demo: boolean;
   can(p: Permission): boolean;

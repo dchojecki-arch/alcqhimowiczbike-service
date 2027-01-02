@@ -2,14 +2,16 @@ import { PGlite } from '@electric-sql/pglite';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAuth } from '../src/backend/auth';
 import type { BikeService } from '../src/backend/bikeService';
+import type { ServiceError } from '../src/backend/errors';
+import { assertBikeModel } from '../src/backend/glb';
 import { normalizeCustomerNumber } from '../src/backend/passwords';
 import { scrubPersonal } from '../src/backend/shopService';
 import type { Store } from '../src/backend/store';
 import { buildDemoSnapshot, DEMO_LOGINS } from '../src/data/demo';
 import { BICYCLE_TYPES, type User } from '../src/domain/entities';
 import { TYPICAL_PARTS } from '../src/domain/registry';
-import { DEFAULT_SETTINGS, earnsStamp, estimateTotal, inspectionState } from '../src/domain/shop';
-import { CLIENT, memoryStore, NOW, serviceOn, TECH } from '../src/test/fixtures';
+import { DEFAULT_SETTINGS, earnsStamp, estimateTotal, inspectionState, MODEL_DATA_PREFIX, MODEL_MAX_BYTES } from '../src/domain/shop';
+import { CLIENT, memoryStore, modelData, NOW, serviceOn, TECH } from '../src/test/fixtures';
 import { migrationSql, pgliteClient } from './clients';
 import { importSnapshot, PostgresStore } from './postgresStore';
 
@@ -206,6 +208,47 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
     expect(await order('PAY', TECH)).toMatchObject({ price: 12000, requestedAt: null });
   });
 
+  it('rower w 3D: zamówienie za 49 zł, wpłata potwierdzona przez serwis i model w aplikacji', async () => {
+    const order = (action: string, user = CLIENT) => s.changeModelOrder(user, { bicycleId: 'bic_mtb', action });
+    const upload = (file: string, user = TECH) => s.uploadModel(user, { bicycleId: 'bic_mtb', file });
+    const own = async (user = CLIENT) => (await s.getBicycleModel(user, 'bic_mtb')).ownModelUrl;
+    const glb = await modelData();
+    expect(await s.getModelOffer(CLIENT, 'bic_mtb')).toEqual({ price: 4900, order: null });
+    await expect(s.getModelOffer(PIOTR, 'bic_mtb')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(order('REQUEST', PIOTR)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    await order('REQUEST');
+    expect((await s.listNotifications(TECH)).some((n) => n.title === 'Zamówienie „Twój rower w 3D”')).toBe(true);
+    await expect(order('PAY')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(upload(glb)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await s.saveSettings(TECH, { ...(await s.getSettings(TECH)), modelPrice: 9900 });
+    expect(await order('PAY', TECH)).toMatchObject({ status: 'PAID', price: 4900, ready: false });
+    await expect(order('CANCEL')).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await own()).toBeNull();
+
+    await expect(upload(glb, CLIENT)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await upload(glb);
+    const first = await own();
+    expect(first).toBeTruthy();
+    // Oferta mówi tylko, że model jest gotowy. Nie podaje adresu pliku.
+    expect((await s.getModelOffer(CLIENT, 'bic_mtb')).order).toEqual({ id: 'bic_mtb', bicycleId: 'bic_mtb', status: 'PAID', price: 4900, requestedAt: NOW.toISOString(), paidAt: NOW.toISOString(), ready: true });
+    await expect(s.getBicycleModel(PIOTR, 'bic_mtb')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect((await s.listNotifications(CLIENT)).find((n) => n.title === 'Twój rower w 3D jest gotowy')).toMatchObject({ view: 'bike', bicycleId: 'bic_mtb' });
+    await upload(glb);
+    expect((await s.listNotifications(CLIENT)).some((n) => n.title === 'Nowa wersja modelu 3D Twojego roweru')).toBe(true);
+    // Oba dodatki są niezależne.
+    expect((await s.getPassport(CLIENT, 'bic_mtb')).order).toBeNull();
+
+    // Cofnięta wpłata odłącza model, a nowe zamówienie go nie przywraca.
+    await order('CANCEL', TECH);
+    expect(await own()).toBeNull();
+    expect(await s.getModelOffer(CLIENT, 'bic_mtb')).toEqual({ price: 9900, order: null });
+    await order('REQUEST');
+    await order('PAY', TECH);
+    expect((await s.getModelOffer(CLIENT, 'bic_mtb')).order).toMatchObject({ price: 9900, ready: false });
+    expect(await own()).toBeNull();
+  });
+
   it('przegląd gwarancyjny: przypomnienie raz, zapis i przebieg', async () => {
     const reminders = async () => (await s.listNotifications(CLIENT)).filter((n) => n.title === 'Zbliża się przegląd gwarancyjny');
     expect(await reminders()).toHaveLength(1);
@@ -251,6 +294,19 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
 });
 
 describe('reguły pomocnicze', () => {
+  it('model 3D: przyjmuje tylko kompletny plik GLB z nazwanymi częściami roweru', async () => {
+    const good = Buffer.from((await modelData()).split(',')[1]!, 'base64');
+    const url = (b: Uint8Array) => MODEL_DATA_PREFIX + Buffer.from(b).toString('base64');
+    const pack = (gltf: object) => { const j = Buffer.from(JSON.stringify(gltf).padEnd(400)); const h = Buffer.alloc(20); [0x46546c67, 2, 20 + j.length, j.length, 0x4e4f534a].forEach((n, i) => h.writeUInt32LE(n, i * 4)); return url(Buffer.concat([h, j])); };
+    expect(() => assertBikeModel(url(good))).not.toThrow();
+    expect(() => assertBikeModel(pack({ nodes: [{ name: 'saddle' }] }))).not.toThrow();
+    for (const [bad, why] of [
+      [url(good.subarray(0, -7)), /kompletny/], [url(Buffer.from('<html></html>')), /kompletny/], [url(Buffer.from('a')), /kompletny/],
+      [pack({ nodes: [{ name: 'Cube' }] }), /nazwanych części/], [pack({ nodes: [{ name: 'saddle' }], images: [{ uri: 'https://example.com/a.png' }] }), /innych plików/],
+      [url(Buffer.alloc(MODEL_MAX_BYTES + 1)), /8 MB/],
+    ] as const) try { assertBikeModel(bad); expect.unreachable(String(why)); } catch (e) { expect((e as ServiceError).fields?.file).toMatch(why); }
+  });
+
   it('pieczątka należy się dopiero powyżej progu robocizny albo części', () => {
     const { loyalty } = DEFAULT_SETTINGS;
     const items = (LABOUR: number, PART: number) => ({ items: ([['LABOUR', LABOUR], ['PART', PART]] as const).map(([kind, unitPrice]) => ({ kind, unitPrice, quantity: 1, componentId: null, name: 'x', reason: '' })) });
@@ -270,6 +326,6 @@ describe('reguły pomocnicze', () => {
     await expect(db.query("update bike_service.estimates set status = 'DRAFT' where status = 'COMPLETED'")).rejects.toThrow(/nie wraca/);
     await expect(db.query('update bike_service.loyalty_events set points = 5')).rejects.toThrow(/tylko nowe wiersze/);
     await db.exec('create role anon; grant usage on schema bike_service to anon; grant select on all tables in schema bike_service to anon; set role anon;');
-    for (const t of ['credentials', 'sessions', 'estimates', 'notifications', 'deliveries', 'passports']) expect((await db.query(`select * from bike_service.${t}`)).rows).toHaveLength(0);
+    for (const t of ['credentials', 'sessions', 'estimates', 'notifications', 'deliveries', 'passports', 'models']) expect((await db.query(`select * from bike_service.${t}`)).rows).toHaveLength(0);
   });
 });

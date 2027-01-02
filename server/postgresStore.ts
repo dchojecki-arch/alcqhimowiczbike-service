@@ -69,7 +69,7 @@ export class PostgresStore implements Store {
   }
 }
 
-const ORDER: TableName[] = ['customers', 'users', 'bicycles', 'components', 'orders', 'history', 'photos', 'recommendations', 'issues', 'audit', 'estimates', 'warranties', 'inspections', 'loyaltyEvents', 'notifications', 'deliveries', 'settings', 'appointments', 'serviceCards', 'dayMarks', 'visits', 'passports', 'credentials', 'sessions', 'loginAttempts'];
+const ORDER: TableName[] = ['customers', 'users', 'bicycles', 'components', 'orders', 'history', 'photos', 'recommendations', 'issues', 'audit', 'estimates', 'warranties', 'inspections', 'loyaltyEvents', 'notifications', 'deliveries', 'settings', 'appointments', 'serviceCards', 'dayMarks', 'visits', 'passports', 'models', 'credentials', 'sessions', 'loginAttempts'];
 /** Zapisuje komplet danych, na przykład demonstracyjnych, do pustej bazy. */
 export async function importSnapshot(store: Store, snapshot: Snapshot) {
   await store.transaction(async (tx) => { for (const t of ORDER) for (const row of snapshot[t]) await tx.insert(t, row as never); });

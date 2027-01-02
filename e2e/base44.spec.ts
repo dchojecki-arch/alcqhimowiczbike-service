@@ -103,6 +103,15 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
   await page.getByRole('button', { name: 'Zapisz wpis' }).click();
   await expect(page.locator('.panel-head')).toContainText('Wymaga kontroli');
 
+  // Model „Twój rower w 3D” przechodzi całą drogę: plik w prywatnym magazynie, a potem scena klienta.
+  await nav(page).getByRole('button', { name: 'Paszport' }).click();
+  const model3d = page.getByRole('region', { name: 'Twój rower w 3D' });
+  await model3d.getByRole('button', { name: 'Potwierdź wpłatę 49 zł' }).click();
+  await page.getByRole('button', { name: 'Tak, wpłata przyjęta' }).click();
+  await model3d.locator('input[type=file]').setInputFiles('public/models/bicycles/full-suspension-bike/model.glb');
+  await expect(model3d.getByText('Wgraj nową wersję')).toBeVisible();
+  await shot('2d-model');
+
   // Dane demo: inni ludzie na ekranie i ani jednego zapytania do bazy.
   const toggle = page.getByRole('switch', { name: 'Dane demo' });
   await toggle.click();
@@ -129,7 +138,11 @@ test('od pustego serwisu do klienta z własnym rowerem, a dane demo nic nie psuj
   expect((await context.request.get(`${API}/bicycles/${id}/components`)).status()).toBe(404);
   await signOut(page);
 
+  const own = page.waitForResponse((r) => r.url().includes(`${API}/models/${id}/`));
   await signIn(page, anna.login.toLowerCase().replace('-', ' '), anna.password);
+  const modelFile = await own;
+  expect(modelFile.status()).toBe(200);
+  expect((await context.request.get(modelFile.url(), { headers: { cookie: '' } })).status()).toBe(401);
   await expect(page.locator('#bike')).toContainText('Scarp');
   await expect(page.locator('#bike option')).toHaveCount(1);
   await expect(nav(page).getByRole('button', { name: 'Klienci' })).toHaveCount(0);

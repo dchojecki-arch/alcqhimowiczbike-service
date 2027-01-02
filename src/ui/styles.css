@@ -144,6 +144,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 20
 /* Zdjęcia */
 .gallery { display: grid; gap: 12px; } .photo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .photo-grid button { width: 100%; border-radius: 14px; overflow: hidden; background: var(--fill); display: block; } .photo-grid img { width: 100%; height: auto; aspect-ratio: 4/3; object-fit: cover; display: block; } .photo-grid span { display: block; padding: 8px 10px; font-size: 14px; } .photo-grid small { display: block; }
 .upload { margin-top: 20px; display: grid; gap: 12px; } .upload input:focus-visible + .button { outline: 2px solid var(--accent); outline-offset: 2px; } .upload label.button { cursor: pointer; }
+.model-upload { margin-top: 0; }
 .pending { display: grid; gap: 10px; } .pending li { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 10px; align-items: center; } .pending img { width: 72px; height: 72px; object-fit: cover; border-radius: 12px; } .pending div { display: grid; gap: 6px; }
 .modal { border: 0; padding: 0; color: var(--text); background: #161719; border-radius: var(--r-panel); max-width: none; max-height: none; margin: auto; box-shadow: 0 0 0 1px var(--line), 0 30px 90px #000; } .modal::backdrop { background: rgb(4 6 9 / .74); }
 .book { width: min(720px, 100vw - 24px); height: min(860px, 100dvh - 24px); } .book[open] { display: flex; flex-direction: column; }

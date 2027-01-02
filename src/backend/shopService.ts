@@ -1,18 +1,20 @@
-import type { Bicycle, BicycleComponent, User } from '../domain/entities';
+import type { Bicycle, BicycleComponent, Permission, User } from '../domain/entities';
 import { COMPONENT_REGISTRY, isAssembly, isStandardPart, getRegistryEntry, requireRegistryEntry, TYPICAL_PARTS } from '../domain/registry';
 import {
-  addWarrantyInput, completeInspectionInput, createBicycleInput, decideEstimateInput, earnsStamp, estimateRefInput, estimateTotal, inspectionState, loyaltyInput, messageInput, passportOrderInput,
+  addWarrantyInput, completeInspectionInput, createBicycleInput, decideEstimateInput, earnsStamp, estimateRefInput, estimateTotal, inspectionState, loyaltyInput, messageInput, passportOrderInput, uploadModelInput,
   saveComponentInput, saveCustomerInput, saveEstimateInput, shopSettingsSchema, updateBicycleInput,
-  staffInput, type Staff, type StaffAccess, type Access, type Channels, type CustomerBike, type CustomerDetails, type CustomerRow, type DeliveryView, type Estimate, type LoyaltyCard, type Notification, type Passport, type PassportDocument, type PassportOrder, type PassportView, type ShopInfo, type ShopSettings, type WarrantyInspection, type WarrantyView,
+  staffInput, type Staff, type StaffAccess, type Access, type Channels, type CustomerBike, type CustomerDetails, type CustomerRow, type DeliveryView, type Estimate, type LoyaltyCard, type ModelOffer, type ModelOrder, type ModelOrderView, type Notification, type Passport, type PassportDocument, type PassportOrder, type PassportOrderInput, type PassportView, type ShopInfo, type ShopSettings, type WarrantyInspection, type WarrantyView,
 } from '../domain/shop';
 import { needsAction } from '../domain/status';
 import { isUpcoming, shopDay } from '../domain/workshop';
 import { revokeSessions } from './auth';
 import { ServiceError } from './errors';
+import type { PhotoStorage } from './files';
+import { assertBikeModel } from './glb';
 import { insertDraft } from './estimates';
 import { bikeLabel as label, invalid, parse, plDate, readSettings, type Guards } from './guards';
 import { hashPassword, newBikeNumber, newCustomerNumber, newPassword, normalizeCustomerNumber } from './passwords';
-import type { Store } from './store';
+import type { Store, Tables } from './store';
 
 const zloty = (grosze: number) => `${(grosze / 100).toFixed(2).replace('.', ',')} zł`;
 
@@ -23,10 +25,12 @@ export function scrubPersonal(text: string, ownerName: string): string {
   return out;
 }
 
-export interface ShopContext { store: Store; now: () => Date; newId: () => string; guards: Guards; passwordIterations?: number }
+const modelView = ({ modelUrl, ...order }: ModelOrder): ModelOrderView => ({ ...order, ready: modelUrl !== null });
+
+export interface ShopContext { store: Store; now: () => Date; newId: () => string; guards: Guards; photos: PhotoStorage; passwordIterations?: number }
 
 /** Obsługa klienta w serwisie. Każda metoda sama sprawdza uprawnienia i dostęp do roweru. */
-export function createShopService({ store, now, newId, guards, passwordIterations }: ShopContext) {
+export function createShopService({ store, now, newId, guards, photos, passwordIterations }: ShopContext) {
   const { requirePermission, bicycleFor, audit, notify, today, channels } = guards;
   const settings = (db: Store = store): Promise<ShopSettings> => readSettings(db);
   const blankPart = (bicycleId: string, componentRegistryId: string): BicycleComponent => ({ id: newId(), bicycleId, componentRegistryId, manufacturer: null, model: null, catalogNumber: null, serialNumber: null, installationDate: null, mileageAtInstallation: null, status: 'UNKNOWN', specifications: {} });
@@ -86,6 +90,38 @@ export function createShopService({ store, now, newId, guards, passwordIteration
     };
   }
   const cleaner = async (bike: Bicycle) => { const name = (await store.get('customers', bike.customerId))?.name ?? ''; return (t: string) => scrubPersonal(t, name); };
+
+  interface Product<T extends 'passports' | 'models'> {
+    table: T; permission: Permission; audit: string; name: string; price(s: ShopSettings): number;
+    /** Pola ponad wspólne dla zamówień, w stanie początkowym. */ blank: Omit<Tables[T], keyof PassportOrder>;
+    requested: [title: string, hint: string]; paid: [title: string, hint: string]; withdrawn: string; cancelled: string;
+  }
+  /** Płatny dodatek do roweru: klient zamawia i wycofuje, a wpłatę potwierdza i cofa tylko serwis. */
+  async function changeOrder<T extends 'passports' | 'models'>(user: User, { bicycleId, action }: PassportOrderInput, product: Product<T>): Promise<Tables[T]> {
+    const client = user.role === 'client';
+    requirePermission(user, client || action === 'REQUEST' ? product.permission : 'shop:manage');
+    if (action === 'PAY') requirePermission(user, 'shop:manage');
+    return store.transaction(async (tx) => {
+      const bike = await bicycleFor(user, bicycleId, tx);
+      const [row, current] = await Promise.all([tx.get(product.table, bicycleId) as Promise<PassportOrder | undefined>, settings(tx)]);
+      const at = now().toISOString(), waiting = row?.status === 'REQUESTED', paid = row?.status === 'PAID';
+      if (action === 'CANCEL' ? !(waiting || (paid && !client)) : paid || (action === 'REQUEST' && waiting)) throw new ServiceError('CONFLICT', 'Stan zamówienia się zmienił. Odśwież widok.');
+      // Klient płaci tyle, ile widział przy zamówieniu, nawet gdy cena zmieniła się później.
+      const price = action === 'CANCEL' || waiting ? row!.price : product.price(current);
+      const facts: Omit<PassportOrder, 'id' | 'bicycleId'> = action === 'REQUEST' ? { status: 'REQUESTED', price, requestedAt: at, paidAt: null }
+        : action === 'PAY' ? { status: 'PAID', price, requestedAt: waiting ? row!.requestedAt : null, paidAt: at }
+        : { status: 'CANCELLED', price, requestedAt: row!.requestedAt, paidAt: null };
+      const patch = { ...facts, ...product.blank } as Partial<Tables[T]>, next = { id: bicycleId, bicycleId, ...patch } as Tables[T];
+      if (row) await tx.update(product.table, row.id, patch); else await tx.insert(product.table, next);
+      const about = `${label(bike)}, ${zloty(price)}.`, notice = { bicycleId, view: 'passport' as const };
+      if (action === 'REQUEST') await notify(tx, { ...notice, customerId: null, title: product.requested[0], body: `${about} ${product.requested[1]}` });
+      else if (action === 'PAY') await notify(tx, { ...notice, customerId: bike.customerId, title: product.paid[0], body: `${label(bike)}. Wpłata ${zloty(price)} potwierdzona. ${product.paid[1]}` }, { outside: true });
+      else if (client) await notify(tx, { ...notice, customerId: null, title: product.withdrawn, body: about });
+      else await notify(tx, { ...notice, customerId: bike.customerId, title: paid ? 'Serwis cofnął potwierdzenie wpłaty' : product.cancelled, body: `${product.name}, ${about} W razie pytań skontaktuj się z serwisem.` });
+      await audit(tx, user, `${product.audit}.${action.toLowerCase()}`, product.table, bicycleId, `${row?.status ?? 'BRAK'} -> ${facts.status}, ${zloty(price)}`);
+      return next;
+    });
+  }
 
   /** Przypomnienie o przeglądzie powstaje przy odczycie. Stały identyfikator nie dopuszcza duplikatu. */
   async function remindInspections(customerId: string) {
@@ -341,31 +377,59 @@ export function createShopService({ store, now, newId, guards, passwordIteration
         items: e.items.map((i) => ({ ...i, name: clean(i.name), reason: clean(i.reason) })),
       })) };
     },
-    async changePassportOrder(user: User, raw: unknown): Promise<PassportOrder> {
-      const { bicycleId, action } = parse(passportOrderInput, raw);
-      const client = user.role === 'client';
-      requirePermission(user, client || action === 'REQUEST' ? 'passport:order' : 'shop:manage');
-      if (action === 'PAY') requirePermission(user, 'shop:manage');
-      return store.transaction(async (tx) => {
-        const bike = await bicycleFor(user, bicycleId, tx);
-        const [row, { passportPrice }] = await Promise.all([tx.get('passports', bicycleId), settings(tx)]);
-        const at = now().toISOString(), stale = () => new ServiceError('CONFLICT', 'Stan zamówienia się zmienił. Odśwież widok.');
-        const waiting = row?.status === 'REQUESTED', paid = row?.status === 'PAID';
-        if (action === 'CANCEL' ? !(waiting || (paid && !client)) : paid || (action === 'REQUEST' && waiting)) throw stale();
-        // Klient płaci tyle, ile widział przy zamówieniu, nawet gdy cena zmieniła się później.
-        const price = action === 'CANCEL' || waiting ? row!.price : passportPrice;
-        const facts: Omit<PassportOrder, 'id' | 'bicycleId'> = action === 'REQUEST' ? { status: 'REQUESTED', price, requestedAt: at, paidAt: null }
-          : action === 'PAY' ? { status: 'PAID', price, requestedAt: waiting ? row!.requestedAt : null, paidAt: at }
-          : { status: 'CANCELLED', price, requestedAt: row!.requestedAt, paidAt: null };
-        if (row) await tx.update('passports', row.id, facts); else await tx.insert('passports', { id: bicycleId, bicycleId, ...facts });
-        const about = `${label(bike)}, ${zloty(price)}.`, notice = { bicycleId, view: 'passport' as const };
-        if (action === 'REQUEST') await notify(tx, { ...notice, customerId: null, title: 'Zamówienie cyfrowego paszportu', body: `${about} Po przyjęciu wpłaty potwierdź ją w paszporcie roweru.` });
-        else if (action === 'PAY') await notify(tx, { ...notice, customerId: bike.customerId, title: 'Cyfrowy paszport jest gotowy', body: `${label(bike)}. Wpłata ${zloty(price)} potwierdzona. Dokument PDF pobierzesz w zakładce Paszport.` }, { outside: true });
-        else if (client) await notify(tx, { ...notice, customerId: null, title: 'Klient wycofał zamówienie paszportu', body: about });
-        else await notify(tx, { ...notice, customerId: bike.customerId, title: paid ? 'Serwis cofnął potwierdzenie wpłaty' : 'Serwis anulował zamówienie paszportu', body: `Cyfrowy paszport, ${about} W razie pytań skontaktuj się z serwisem.` });
-        await audit(tx, user, `passport.${action.toLowerCase()}`, 'passports', bicycleId, `${row?.status ?? 'BRAK'} -> ${facts.status}, ${zloty(price)}`);
-        return { id: bicycleId, bicycleId, ...facts };
+    changePassportOrder(user: User, raw: unknown): Promise<PassportOrder> {
+      return changeOrder(user, parse(passportOrderInput, raw), {
+        table: 'passports', permission: 'passport:order', audit: 'passport', price: (x) => x.passportPrice, blank: {}, name: 'Cyfrowy paszport',
+        requested: ['Zamówienie cyfrowego paszportu', 'Po przyjęciu wpłaty potwierdź ją w paszporcie roweru.'],
+        paid: ['Cyfrowy paszport jest gotowy', 'Dokument PDF pobierzesz w zakładce Paszport.'],
+        withdrawn: 'Klient wycofał zamówienie paszportu', cancelled: 'Serwis anulował zamówienie paszportu',
       });
+    },
+
+    /* ---- Twój rower w 3D ---- */
+
+    async getModelOffer(user: User, bicycleId: string): Promise<ModelOffer> {
+      await bicycleFor(user, bicycleId);
+      const [{ modelPrice }, row] = await Promise.all([settings(), store.get('models', bicycleId)]);
+      const order = row && row.status !== 'CANCELLED' ? modelView(row) : null;
+      return { price: order?.price ?? modelPrice, order };
+    },
+    async changeModelOrder(user: User, raw: unknown): Promise<ModelOrderView> {
+      return modelView(await changeOrder(user, parse(passportOrderInput, raw), {
+        // Każda zmiana zamówienia odłącza plik, więc model ma tylko zamówienie opłacone.
+        table: 'models', permission: 'model:order', audit: 'model', price: (x) => x.modelPrice, blank: { modelUrl: null }, name: 'Twój rower w 3D',
+        requested: ['Zamówienie „Twój rower w 3D”', 'Po przyjęciu wpłaty potwierdź ją w zakładce Paszport.'],
+        paid: ['Przygotowujemy model 3D Twojego roweru', 'Damy znać, gdy model będzie gotowy.'],
+        withdrawn: 'Klient wycofał zamówienie modelu 3D', cancelled: 'Serwis anulował zamówienie modelu 3D',
+      }));
+    },
+    /** Serwis wgrywa gotowy model. Od tej chwili klient widzi go w zakładce Rower. */
+    async uploadModel(user: User, raw: unknown): Promise<ModelOrderView> {
+      requirePermission(user, 'shop:manage');
+      const { bicycleId, file } = parse(uploadModelInput, raw);
+      const bike = await bicycleFor(user, bicycleId);
+      assertBikeModel(file);
+      const paidRow = async (db: Store) => {
+        const row = await db.get('models', bicycleId);
+        if (row?.status !== 'PAID') throw new ServiceError('CONFLICT', 'Najpierw potwierdź wpłatę za model 3D.');
+        return row;
+      };
+      await paidRow(store);
+      // Plik jest duży, więc zapisujemy go przed transakcją, żeby nie blokować innych zapisów.
+      const modelUrl = await photos.saveModel(bicycleId, newId(), file);
+      return store.transaction(async (tx) => {
+        const row = await paidRow(tx);
+        await tx.update('models', bicycleId, { modelUrl });
+        await notify(tx, { customerId: bike.customerId, bicycleId, view: 'bike', title: row.modelUrl ? 'Nowa wersja modelu 3D Twojego roweru' : 'Twój rower w 3D jest gotowy', body: `${label(bike)}. Model zobaczysz w zakładce Rower.` }, { outside: true });
+        await audit(tx, user, 'model.upload', 'models', bicycleId, row.modelUrl ? 'nowa wersja' : 'pierwszy model');
+        return modelView({ ...row, modelUrl });
+      });
+    },
+    /** Dostęp do pliku modelu (używa go serwer HTTP). */
+    async assertModelAccess(user: User, bicycleId: string, fileId: string): Promise<void> {
+      await bicycleFor(user, bicycleId);
+      const row = await store.get('models', bicycleId);
+      if (row?.status !== 'PAID' || !row.modelUrl?.endsWith(`/${fileId}`)) throw new ServiceError('NOT_FOUND', 'Nie znaleziono modelu.');
     },
 
     /* ---- Części, rowery i dostęp ---- */

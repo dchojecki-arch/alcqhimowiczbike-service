@@ -15,7 +15,8 @@ import { Stage } from './Stage';
 const Effects = lazy(() => import('./Effects'));
 
 export interface BicycleCanvasProps {
-  manifestUrl: string;
+  /** Model poglądowy rodzaju roweru. */ manifestUrl: string | null;
+  /** Model wykonany dla tego roweru. Ma pierwszeństwo. */ ownUrl?: string | null;
   /** Zmiana wartości ponawia pobranie modelu. */
   attempt: number;
   data: SceneData;
@@ -31,7 +32,7 @@ export interface BicycleCanvasProps {
   onModel?(model: BikeModel | null): void;
 }
 
-export default function BicycleCanvas({ manifestUrl, attempt, onContextLost, onModel, ...rest }: BicycleCanvasProps) {
+export default function BicycleCanvas({ manifestUrl, ownUrl = null, attempt, onContextLost, onModel, ...rest }: BicycleCanvasProps) {
   const store = useExplorerStore();
   const quality = useExplorer((s) => (s.quality === 'auto' ? s.tier : s.quality));
   const profile = QUALITY_PROFILES[quality];
@@ -41,11 +42,11 @@ export default function BicycleCanvas({ manifestUrl, attempt, onContextLost, onM
     const abort = new AbortController();
     let loaded: BikeModel | null = null;
     store.getState().set({ model: { status: 'loading', progress: 0 } });
-    loadBikeModel(manifestUrl, abort.signal, (progress) => { if (!abort.signal.aborted) store.getState().set({ model: { status: 'loading', progress } }); })
+    loadBikeModel(manifestUrl, ownUrl, abort.signal, (progress) => { if (!abort.signal.aborted) store.getState().set({ model: { status: 'loading', progress } }); })
       .then((m) => { loaded = m; setModel(m); onModel?.(m); store.getState().set({ model: { status: 'ready' } }); })
       .catch((e: unknown) => { if (!abort.signal.aborted) store.getState().set({ model: { status: 'error', message: e instanceof Error ? e.message : 'Nie udało się wczytać modelu.' } }); });
     return () => { abort.abort(); setModel(null); onModel?.(null); loaded?.dispose(); };
-  }, [manifestUrl, attempt, store, onModel]);
+  }, [manifestUrl, ownUrl, attempt, store, onModel]);
 
   return (
     <Canvas
@@ -55,7 +56,7 @@ export default function BicycleCanvas({ manifestUrl, attempt, onContextLost, onM
       onCreated={({ gl }) => gl.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (gl.domElement.isConnected) onContextLost(); })}
       aria-hidden="true"
     >
-      <Stage profile={profile} modelKey={model ? manifestUrl : ''} exploded={useExplorer((s) => s.mode === 'exploded')} />
+      <Stage profile={profile} modelKey={model ? ownUrl ?? manifestUrl ?? '' : ''} exploded={useExplorer((s) => s.mode === 'exploded')} />
       {model && <Scene model={model} {...rest} />}
       {profile.postprocessing && <Suspense fallback={null}><Effects ambientOcclusion={profile.ambientOcclusion} /></Suspense>}
       <QualityGuard />
@@ -63,7 +64,7 @@ export default function BicycleCanvas({ manifestUrl, attempt, onContextLost, onM
   );
 }
 
-function Scene({ model, data, labelLayer, labelColumns, labelVersion, reducedMotion, cameraDuration = 750, logo = true }: { model: BikeModel } & Omit<BicycleCanvasProps, 'manifestUrl' | 'attempt' | 'onContextLost' | 'onModel'>) {
+function Scene({ model, data, labelLayer, labelColumns, labelVersion, reducedMotion, cameraDuration = 750, logo = true }: { model: BikeModel } & Omit<BicycleCanvasProps, 'manifestUrl' | 'ownUrl' | 'attempt' | 'onContextLost' | 'onModel'>) {
   const store = useExplorerStore();
   const explode = useRef({ t: 0 });
   const [occluders, setOccluders] = useState<ReadonlySet<string>>(new Set());

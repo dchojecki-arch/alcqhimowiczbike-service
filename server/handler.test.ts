@@ -7,7 +7,7 @@ import { createBikeService } from '../src/backend/bikeService';
 import type { Store } from '../src/backend/store';
 import { DEMO_LOGINS } from '../src/data/demo';
 import { createHttpAccount, createHttpRepository } from '../src/data/repositories';
-import { entry, memoryStore, NOW, PNG } from '../src/test/fixtures';
+import { entry, memoryStore, modelData, NOW, PNG } from '../src/test/fixtures';
 import { createHandler } from './handler';
 import { diskPhotos } from './photoFiles';
 
@@ -36,6 +36,23 @@ describe('serwer HTTP', () => {
     const image = await raw(h!.photos[0]!.imageUrl.replace('/api', ''), {}, 'usr_client');
     expect(image.headers.get('content-type')).toBe('image/png');
     expect((await raw(h!.photos[0]!.imageUrl.replace('/api', ''), {}, 'brak')).status).toBe(401);
+  });
+  it('plik modelu 3D dostaje tylko właściciel roweru i serwis, a po cofnięciu wpłaty nikt', async () => {
+    const tech = repo('usr_tech'), glb = await modelData();
+    await tech.changeModelOrder({ bicycleId: 'bic_mtb', action: 'PAY' });
+    await tech.uploadModel({ bicycleId: 'bic_mtb', file: glb });
+    const url = (await repo('usr_client').getBicycleModel('bic_mtb')).ownModelUrl!.replace('/api', '');
+    const file = await raw(url, {}, 'usr_client');
+    expect([file.status, file.headers.get('content-type'), file.headers.get('cache-control')]).toEqual([200, 'model/gltf-binary', 'private, max-age=3600']);
+    expect(Buffer.from(await file.arrayBuffer()).toString('base64')).toBe(glb.split(',')[1]);
+    expect((await raw(url, {}, 'brak')).status).toBe(401);
+    expect((await raw(url.replace(/[^/]+$/, 'inny-plik'), {}, 'usr_client')).status).toBe(404);
+    // Ten rower należy do innego klienta, więc nie pomaga nawet znajomość adresu.
+    await store.update('bicycles', 'bic_mtb', { customerId: 'cus_piotr' });
+    expect((await raw(url, {}, 'usr_client')).status).toBe(404);
+    await store.update('bicycles', 'bic_mtb', { customerId: 'cus_anna' });
+    await tech.changeModelOrder({ bicycleId: 'bic_mtb', action: 'CANCEL' });
+    expect((await raw(url)).status).toBe(404);
   });
   it('bez sesji i z podrobionym ciasteczkiem odpowiada 401', async () => {
     expect((await raw('/bicycles', {}, 'brak')).status).toBe(401);

@@ -7,6 +7,7 @@ import { getRegistryEntry, leafIds, requireRegistryEntry } from '../domain/regis
 import type { Channels } from '../domain/shop';
 import { needsAction, worstStatus, type ComponentStatus } from '../domain/status';
 import { ServiceError } from './errors';
+import { inlinePhotoStorage, type PhotoStorage } from './files';
 import { createGuards, parse } from './guards';
 import { currentVersions } from './history';
 import { canAccessBicycle, permissionsFor } from './permissions';
@@ -15,12 +16,7 @@ import { createStatsService } from './statsService';
 import { createWorkshopService } from './workshopService';
 import type { Store } from './store';
 
-export interface PhotoStorage {
-  /** Zapisuje obraz i zwraca adresy do odczytu. */
-  save(photoId: string, image: string, thumbnail: string): Promise<{ imageUrl: string; thumbnailUrl: string }>;
-}
-export const inlinePhotoStorage: PhotoStorage = { save: async (_id, image, thumbnail) => ({ imageUrl: image, thumbnailUrl: thumbnail }) };
-
+export type { PhotoStorage };
 export interface ServiceDeps {
   store: Store;
   photos?: PhotoStorage;
@@ -151,7 +147,7 @@ export function createBikeService({ store, photos = inlinePhotoStorage, now = ()
   }
 
   return {
-    ...createShopService({ store, now, newId, guards, passwordIterations }),
+    ...createShopService({ store, now, newId, guards, photos, passwordIterations }),
     ...createWorkshopService({ store, now, newId, guards }),
     ...createStatsService({ store, now, guards }),
 
@@ -167,7 +163,8 @@ export function createBikeService({ store, photos = inlinePhotoStorage, now = ()
 
     async getBicycleModel(user: User, bicycleId: string): Promise<BicycleModel> {
       const b = await bicycleFor(user, bicycleId);
-      return { bicycleId, model3DId: b.model3DId, manifestUrl: b.model3DId ? resolveManifestUrl(b.model3DId) : null };
+      const own = await store.get('models', bicycleId);
+      return { bicycleId, model3DId: b.model3DId, manifestUrl: b.model3DId ? resolveManifestUrl(b.model3DId) : null, ownModelUrl: own?.status === 'PAID' ? own.modelUrl : null };
     },
 
     async getBicycleComponents(user: User, bicycleId: string): Promise<ComponentSummary[]> {

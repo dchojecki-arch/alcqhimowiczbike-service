@@ -3,7 +3,7 @@ import type { BikeService } from '../src/backend/bikeService';
 import type { Auth } from '../src/backend/auth';
 import { ROUTES, type Route } from '../src/data/routes';
 
-export interface PhotoFiles { read(photoId: string, size: 'image' | 'thumbnail'): Promise<{ body: Uint8Array<ArrayBuffer>; type: string } | null> }
+export interface PhotoFiles { read(photoId: string, size: 'image' | 'thumbnail'): Promise<{ body: Uint8Array<ArrayBuffer>; type: string } | null>; readModel(fileId: string): Promise<Uint8Array<ArrayBuffer> | null> }
 export interface HandlerDeps {
   service: BikeService;
   auth: Auth;
@@ -77,6 +77,14 @@ export function createHandler({ service, auth, secureCookies, photos, sameSite =
         const f = await photos.read(file[1]!, file[2] as 'image' | 'thumbnail');
         if (!f) throw new ServiceError('NOT_FOUND', 'Nie znaleziono zdjęcia.');
         return new Response(f.body, { headers: { ...HEADERS, 'content-type': f.type, 'cache-control': 'private, max-age=3600', 'content-security-policy': "default-src 'none'" } });
+      }
+
+      const model = /^\/models\/([\w-]+)\/([\w-]+)$/.exec(path);
+      if (model && request.method === 'GET') {
+        await service.assertModelAccess(user, model[1]!, model[2]!);
+        const body = await photos.readModel(model[2]!);
+        if (!body) throw new ServiceError('NOT_FOUND', 'Nie znaleziono modelu.');
+        return new Response(body, { headers: { ...HEADERS, 'content-type': 'model/gltf-binary', 'content-length': String(body.length), 'cache-control': 'private, max-age=3600', 'content-security-policy': "default-src 'none'" } });
       }
 
       for (const { route, pattern } of matchers) {
