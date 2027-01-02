@@ -103,15 +103,17 @@ function residuals(g: ReturnType<typeof geometry>, photo: PhotoMarks, pose: Pose
     if (!marks?.length) continue;
     const ring = g[key].map(pr);
     marks.forEach((px, i) => {
-      let best = Infinity, depth = 1;
+      let best = Infinity, depth = 1, inside = false;
       ring.forEach((a, k) => {
         const b = ring[(k + 1) % ring.length]!;
         const dx = b[0] - a[0], dy = b[1] - a[1];
+        if (a[1] > px[1] !== b[1] > px[1] && px[0] < a[0] + (dx * (px[1] - a[1])) / dy) inside = !inside;
         const t = Math.min(1, Math.max(0, ((px[0] - a[0]) * dx + (px[1] - a[1]) * dy) / (dx * dx + dy * dy + 1e-9)));
         const d = Math.hypot(a[0] + dx * t - px[0], a[1] + dy * t - px[1]);
         if (d < best) { best = d; depth = a[2]; }
       });
-      out.push({ photo: photo.plik, name: `${key}[${i}]`, e: [best - (f * base.tireW) / 2 / depth] });
+      // Punkt leży na zewnętrznym brzegu opony, więc odległość od jej środka ma znak.
+      out.push({ photo: photo.plik, name: `${key}[${i}]`, e: [(inside ? -best : best) - (f * base.tireW) / 2 / depth] });
     });
   }
   return out;

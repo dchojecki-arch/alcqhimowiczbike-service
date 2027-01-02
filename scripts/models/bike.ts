@@ -4,6 +4,7 @@ import {
   add, beltPath, box, capsule, circlePath, cyl, gear, hullOutline, lathe, lerp, loft, mirror, mul, plate, rad, resampleLoop, tube,
   type Outline, type P, type P2, type Piece, type Station,
 } from './geometry';
+import { axleLever, bottleMount, clipPedal, computerMount, cutoutSaddle, finRotor, integratedCockpit, roadFrontDerailleur, roadRearDerailleur, roadSpider } from './road';
 
 export interface BikeSpec {
   id: string;
@@ -29,6 +30,10 @@ export interface BikeSpec {
   wireless?: boolean;
   /** Sztyca regulowana, opuszczona. */
   dropper?: boolean;
+  /** Osprzęt szosowy: mostek i kierownica w jednej linii z przewodami w środku, siodło z wycięciem, korba z czterema ramionami i przerzutki, pedały z blokiem, tarcze z radiatorem. */
+  integratedCockpit?: boolean; cutoutSaddle?: boolean; roadGroup?: boolean; clipPedals?: boolean; finRotors?: boolean; computerMount?: boolean; axleLever?: boolean;
+  /** Liczba szprych w kole i kąt, pod którym tylny zacisk stoi względem osi, w stopniach. */
+  spokes?: number; rearCaliperAngle?: number;
   /** Kolor albo pełne wykończenie części, według identyfikatora albo zapisu „część.materiał”. */
   finish?: Record<string, string | Partial<Mat>>;
   chainrings: number[]; cogs: number[]; cogInUse: number;
@@ -50,13 +55,15 @@ export interface BikeSpec {
 }
 
 /** Rura w metrach: kolejne punkty osi i przekrój (wysokość widoczna z boku, szerokość w poprzek roweru). */
-export interface TracedTube { part: 'top_tube' | 'down_tube' | 'seat_tube' | 'chain_stays' | 'seat_stays' | 'swingarm'; mirrored: boolean; material?: 'paint' | 'plastic'; stations: { p: P; h: number; w: number }[] }
+export interface TracedTube { part: 'head_tube' | 'front_fork' | 'seatpost' | 'top_tube' | 'down_tube' | 'seat_tube' | 'chain_stays' | 'seat_stays' | 'swingarm'; mirrored: boolean; material?: 'paint' | 'plastic' | 'black'; stations: { p: P; h: number; w: number }[] }
 export interface TracedFrame {
   tubes: TracedTube[];
   /** Zawieszenie z łącznikiem przy rurze podsiodłowej i damperem pod rurą górną. Punkty w płaszczyźnie roweru. */
   suspension?: { pivot: P2; linkTop: P2; linkBottom: P2; shockFront: P2 };
   /** Koszyki na bidon: dolny i górny koniec podstawy na rurze. */
   cages: [P2, P2][];
+  /** Same śruby i listwa, bez koszyka. */
+  mounts?: [P2, P2][];
 }
 
 interface Built { pieces: { geometry: THREE.BufferGeometry; material: string }[]; outline: Outline[]; pivot: P }
@@ -89,6 +96,7 @@ export function buildBike(s: BikeSpec): BikeBuilder {
   const seatDir: P = [-Math.cos(rad(s.sa)), Math.sin(rad(s.sa)), 0];
   const seatAt = (d: number): P => add(BB, mul(seatDir, d));
   const k = s.frameScale;
+  const drawn = (part: TracedTube['part']) => s.traced?.tubes.some((t) => t.part === part) ?? false;
 
   /* ---- Rama ---- */
   const ttFront = add(htTop, mul(up, -0.032));
@@ -105,7 +113,7 @@ export function buildBike(s: BikeSpec): BikeBuilder {
   b.add('seat_tube', 'paint',
     ...(s.traced ? [] : [loft([{ p: BB, rx: 0.026 * k, ry: 0.02 }, { p: seatAt(0.1), rx: 0.019, ry: 0.0185 }, { p: seatAt(s.seatTube), rx: 0.0178, ry: 0.0178 }], { seg: 28, up: [1, 0, 0], samples: 14 })]),
     lathe([[0.0165, -0.038], [0.0245, -0.038], [0.0245, 0.038], [0.0165, 0.038], [0.0165, -0.038]], BB, [0, 0, 1], 40));
-  b.add('head_tube', 'paint', loft([
+  if (!drawn('head_tube')) b.add('head_tube', 'paint', loft([
     { p: htBot, rx: 0.0285 }, { p: lerp(htBot, htTop, 0.25), rx: 0.0255 }, { p: lerp(htBot, htTop, 0.7), rx: 0.023 }, { p: htTop, rx: 0.0245 },
   ], { seg: 32, samples: 12, up: [1, 0, 0] }));
 
@@ -124,10 +132,11 @@ export function buildBike(s: BikeSpec): BikeBuilder {
       { p: add(lerp(ssTop, rear, 0.6), [0, 0, 0.052 * sign]), rx: 0.0056, ry: 0.0078 }, { p: add(drop(dz * sign), [0.004, 0.009, 0]), rx: 0.0055, ry: 0.0085 },
     ], { seg: 16, up: [1, 0, 0], samples: 20 }));
   }
-  b.add('headset', 'black',
+  if (drawn('head_tube')) b.add('headset', 'black', loft([{ p: add(htBot, mul(up, -0.012)), rx: 0.0225, ry: 0.0215 }, { p: add(htBot, mul(up, 0.01)), rx: 0.0225, ry: 0.0215 }], { seg: 36, up: [1, 0, 0] }));
+  else b.add('headset', 'black',
     lathe([[0.019, 0], [0.0255, 0], [0.0265, 0.004], [0.022, 0.011], [0.0165, 0.011]], htTop, up, 40),
     lathe([[0.02, -0.007], [0.0285, -0.007], [0.03, -0.001], [0.0285, 0]], htBot, up, 40));
-  b.add('headset', 'alu', lathe([[0.0163, 0.0115], [0.0178, 0.0115], [0.0178, 0.0215], [0.0163, 0.0215]], htTop, up, 36));
+  if (!drawn('head_tube')) b.add('headset', 'alu', lathe([[0.0163, 0.0115], [0.0178, 0.0115], [0.0178, 0.0215], [0.0163, 0.0215]], htTop, up, 36));
 
   /* ---- Suport ---- */
   if (!ebike) for (const z of [1, -1]) b.add('bottom_bracket', 'dark_steel', lathe([[0.013, 0.0385 * z], [0.0225, 0.0385 * z], [0.0225, 0.045 * z], [0.0205, 0.0475 * z], [0.013, 0.0475 * z], [0.013, 0.0385 * z]], BB, [0, 0, 1], 36));
@@ -160,7 +169,7 @@ export function buildBike(s: BikeSpec): BikeBuilder {
     }
     const ap = (t: number): P => add(add(along(0.175 - 0.055 * (1 - t * t), 0), mul(fwd, -0.012 - 0.022 * (1 - t * t))), [0, 0, legZ * t]);
     b.add(forkId, 'black', loft([-1, -0.7, -0.3, 0, 0.3, 0.7, 1].map((t): Station => ({ p: ap(t), rx: 0.008, ry: 0.015 })), { seg: 16, up, samples: 28, exp: 2.6 }));
-  } else {
+  } else if (!drawn('front_fork')) {
     b.add(forkId, 'paint', loft([-1, -0.5, 0, 0.5, 1].map((t): Station => ({ p: add(add(crown, mul(up, 0.016 - 0.03 * t * t)), [0, 0, 0.044 * t]), rx: 0.02, ry: 0.0165 })), { seg: 22, up, samples: 16 }));
     for (const z of [1, -1]) {
       const at = (d: number, zz: number, off: number): P => add(add(add(crown, mul(up, -d)), mul(fwd, off)), [0, 0, zz * z]);
@@ -178,7 +187,7 @@ export function buildBike(s: BikeSpec): BikeBuilder {
   /* ---- Hamulce ---- */
   const rotorZ = -0.046;
   const frontCal = s.brake === 'disc' ? discBrake(b, s, 'front', front, rotorZ, Math.atan2(up[1], up[0]) + rad(38)) : rimBrake(b, s, 'front', add(add(front, mul(up, s.R - s.tireW * 0.9)), mul(fwd, 0.028)), up, fwd);
-  const rearCal = s.brake === 'disc' ? discBrake(b, s, 'rear', rear, rotorZ, rad(52)) : (() => {
+  const rearCal = s.brake === 'disc' ? discBrake(b, s, 'rear', rear, rotorZ, rad(s.rearCaliperAngle ?? 52)) : (() => {
     const d = new THREE.Vector3(...seatAt(s.seatTube - s.topTubeDrop)).sub(new THREE.Vector3(...rear)).normalize();
     const u: P = [d.x, d.y, 0];
     return rimBrake(b, s, 'rear', add(add(rear, mul(u, s.R - s.tireW * 0.9)), [-0.026, 0.012, 0]), u, [-u[1], u[0], 0]);
@@ -193,10 +202,12 @@ export function buildBike(s: BikeSpec): BikeBuilder {
     if (s.directMount) {
       b.add('chainring', 'steel', plate(gear(t, r, r - 0.0085), [0, s.bb, z], 0.0026, { bevel: 0.0003 }));
       b.add('chainring', 'black', plate(ringWeb(r - 0.007), [0, s.bb, z + 0.001], 0.0034, { bevel: 0.0006, curveSegments: 40 }));
-    } else b.add('chainring', i ? 'dark_steel' : 'black', plate(gear(t, r, Math.max(0.03, r - 0.032), i ? null : { n: 8, r0: Math.max(0.038, r - 0.024), r1: r - 0.0095, fill: 0.72 }), [0, s.bb, z], 0.0022, { bevel: 0.0003 }));
+    } else if (s.roadGroup) b.add('chainring', i ? 'dark_steel' : 'black', plate(gear(t, r, r - (i ? 0.014 : 0.023)), [0, s.bb, z], i ? 0.0022 : 0.003, { bevel: 0.0004 }));
+    else b.add('chainring', i ? 'dark_steel' : 'black', plate(gear(t, r, Math.max(0.03, r - 0.032), i ? null : { n: 8, r0: Math.max(0.038, r - 0.024), r1: r - 0.0095, fill: 0.72 }), [0, s.bb, z], 0.0022, { bevel: 0.0003 }));
   });
   const rBig = pitchR(big);
-  if (!s.directMount) for (let i = 0; i < 4; i++) {
+  if (s.roadGroup) roadSpider(b, s.bb, rad(s.crankAngle ?? -28), rBig, ringZ);
+  else if (!s.directMount) for (let i = 0; i < 4; i++) {
     const a = rad(20 + i * 90);
     const tip: P = [Math.cos(a) * (rBig - 0.026), s.bb + Math.sin(a) * (rBig - 0.026), ringZ + 0.003];
     b.add('chainring', 'black', loft([{ p: [0, s.bb, 0.056], rx: 0.004, ry: 0.013 }, { p: tip, rx: 0.0028, ry: 0.0075 }], { seg: 12, exp: 3, up: [Math.cos(a + Math.PI / 2), Math.sin(a + Math.PI / 2), 0] }));
@@ -209,14 +220,14 @@ export function buildBike(s: BikeSpec): BikeBuilder {
     const id = sign > 0 ? 'crank_arm_right' : 'crank_arm_left';
     const end = pedal(sign);
     const z0 = 0.06 * sign;
-    if (s.directMount) b.add(id, 'carbon', loft([[-0.125, 0.007, 0.009], [-0.09, 0.0085, 0.0165], [0, 0.0095, 0.0205], [0.2, 0.0085, 0.0185], [0.5, 0.0075, 0.0165], [0.85, 0.007, 0.0145], [1, 0.0068, 0.0135], [1.07, 0.0055, 0.0085]].map(([q, rx, ry]): Station => ({ p: lerp([0, s.bb, z0], end, q!), rx: rx!, ry })), { seg: 26, exp: 3.6, up: [-Math.sin(ca), Math.cos(ca), 0], samples: 36, smooth: true }),
+    if (s.directMount || s.roadGroup) b.add(id, 'carbon', loft((s.roadGroup ? [[-0.15, 0.007, 0.012], [-0.1, 0.009, 0.0215], [0, 0.0105, 0.026], [0.2, 0.0098, 0.0235], [0.5, 0.0088, 0.0205], [0.85, 0.008, 0.0172], [1, 0.0074, 0.016], [1.08, 0.0055, 0.0105]] : [[-0.125, 0.007, 0.009], [-0.09, 0.0085, 0.0165], [0, 0.0095, 0.0205], [0.2, 0.0085, 0.0185], [0.5, 0.0075, 0.0165], [0.85, 0.007, 0.0145], [1, 0.0068, 0.0135], [1.07, 0.0055, 0.0085]]).map(([q, rx, ry]): Station => ({ p: lerp([0, s.bb, z0], end, q!), rx: rx!, ry })), { seg: 26, exp: 3.6, up: [-Math.sin(ca), Math.cos(ca), 0], samples: 36, smooth: true }),
       lathe([[0.008, 0.0098 * sign], [0.0125, 0.0098 * sign], [0.0135, 0.0085 * sign], [0.0135, 0]], [0, s.bb, z0], [0, 0, 1], 30));
     else b.add(id, 'carbon', loft([
       { p: lerp([0, s.bb, z0], [end[0], end[1], z0], -0.09), rx: 0.006, ry: 0.013 }, { p: [0, s.bb, z0], rx: 0.0095, ry: 0.0205 }, { p: lerp([0, s.bb, z0], end, 0.3), rx: 0.0075, ry: 0.0145 },
       { p: lerp([0, s.bb, z0], end, 0.8), rx: 0.0068, ry: 0.0125 }, { p: end, rx: 0.0068, ry: 0.0135 }, { p: lerp([0, s.bb, z0], end, 1.065), rx: 0.0055, ry: 0.0085 },
     ], { seg: 22, exp: 3.2, up: [-Math.sin(ca), Math.cos(ca), 0], samples: 26 }));
-    b.add(id, s.directMount ? 'black' : 'alu', lathe([[0, 0.0098 * sign], [0.0095, 0.0098 * sign], [0.011, 0.008 * sign], [0.011, 0]], [0, s.bb, z0], [0, 0, 1], 24));
-    pedals(b, s, end, sign);
+    b.add(id, s.directMount || s.roadGroup ? 'black' : 'alu', lathe([[0, 0.0098 * sign], [0.0095, 0.0098 * sign], [0.011, 0.008 * sign], [0.011, 0]], [0, s.bb, z0], [0, 0, 1], 24));
+    if (s.clipPedals) clipPedal(b, end, sign); else pedals(b, s, end, sign);
   }
 
   const cogR = s.cogs.map(pitchR);
@@ -239,6 +250,7 @@ export function buildBike(s: BikeSpec): BikeBuilder {
 
   const hang: P = [rear[0] - 0.006, rear[1] - 0.03, 0.07];
   if (s.wireless) wirelessDerailleur(b, rear, up1, lo1, cogZ);
+  else if (s.roadGroup) roadRearDerailleur(b, rear, up1, lo1, cogZ);
   else if (!s.singleSpeed) {
     b.add('rear_derailleur', 'black',
       loft([{ p: hang, rx: 0.009, ry: 0.011 }, { p: add(hang, [-0.014, -0.022, 0.008]), rx: 0.0125, ry: 0.0145 }, { p: add(hang, [-0.004, (up1[1] - hang[1]) * 0.7, 0.012]), rx: 0.0115, ry: 0.0135 }, { p: [up1[0], up1[1], cogZ + 0.017], rx: 0.0095, ry: 0.0145 }], { seg: 18, exp: 2.8, up: [1, 0, 0], samples: 20 }));
@@ -251,7 +263,8 @@ export function buildBike(s: BikeSpec): BikeBuilder {
       b.add('rear_derailleur', 'steel', cyl([c[0], c[1], cogZ - 0.0085], [c[0], c[1], cogZ + 0.0085], 0.004, 0.004, 12));
     }
   }
-  if (s.chainrings.length > 1) {
+  if (s.chainrings.length > 1 && s.roadGroup) roadFrontDerailleur(b, s.bb, ringZ);
+  else if (s.chainrings.length > 1) {
     const f = seatAt(rBig + 0.012);
     const r = rBig + 0.007;
     const arc = (z: number) => {
@@ -267,8 +280,9 @@ export function buildBike(s: BikeSpec): BikeBuilder {
   }
 
   /* ---- Siodło ---- */
-  const postTop = seatAt(s.saddleHeight - 0.055);
-  b.add('seatpost', s.bar === 'swept' ? 'alu' : 'black', cyl(seatAt(s.seatTube - 0.03), postTop, 0.0153, 0.0153, 28));
+  const head = s.traced?.tubes.find((t) => t.part === 'seatpost')?.stations.at(-1)?.p;
+  const postTop = head ? add(head, [0, 0.006, 0]) : seatAt(s.saddleHeight - 0.055);
+  if (!head) b.add('seatpost', s.bar === 'swept' ? 'alu' : 'black', cyl(seatAt(s.seatTube - 0.03), postTop, 0.0153, 0.0153, 28));
   if (s.dropper) {
     const top = s.saddleHeight - 0.055 - 0.03;
     b.add('seatpost', 'black', cyl(seatAt(s.seatTube - 0.03), seatAt(top - 0.03), 0.0158, 0.0158, 32),
@@ -276,31 +290,44 @@ export function buildBike(s: BikeSpec): BikeBuilder {
   }
   b.add('seatpost', 'black', box(add(postTop, [0, 0.006, 0]), [0.046, 0.016, 0.034], { r: 0.005, rot: [0, 0, rad(-2)] }));
   b.add('seatpost', 'steel', cyl(add(postTop, [0.014, -0.012, 0]), add(postTop, [0.014, 0.018, 0]), 0.0028), cyl(add(postTop, [-0.014, -0.012, 0]), add(postTop, [-0.014, 0.018, 0]), 0.0028));
-  b.add('seatpost_clamp', 'accent', lathe([[0.0179, -0.0065], [0.0215, -0.0065], [0.0222, -0.005], [0.0222, 0.005], [0.0215, 0.0065], [0.0158, 0.0065], [0.0158, 0.004]], seatAt(s.seatTube + 0.001), seatDir, 36));
-  b.add('seatpost_clamp', 'steel', cyl(add(seatAt(s.seatTube), [-0.024, -0.004, -0.009]), add(seatAt(s.seatTube), [-0.024, -0.004, 0.009]), 0.0034, 0.0034, 12));
-  saddle(b, s, add(postTop, [0.012 + (s.saddleShift ?? 0), 0.048, 0]), add(postTop, [0, 0.012, 0]));
+  if (!head) b.add('seatpost_clamp', 'accent', lathe([[0.0179, -0.0065], [0.0215, -0.0065], [0.0222, -0.005], [0.0222, 0.005], [0.0215, 0.0065], [0.0158, 0.0065], [0.0158, 0.004]], seatAt(s.seatTube + 0.001), seatDir, 36));
+  if (head) b.add('seatpost_clamp', 'rubber', box(add(ttRear, [0.028, -0.012, 0]), [0.012, 0.016, 0.014], { r: 0.003 }));
+  else b.add('seatpost_clamp', 'steel', cyl(add(seatAt(s.seatTube), [-0.024, -0.004, -0.009]), add(seatAt(s.seatTube), [-0.024, -0.004, 0.009]), 0.0034, 0.0034, 12));
+  const saddleTop = add(seatAt(s.saddleHeight - 0.055), [0.012 + (s.saddleShift ?? 0), 0.048, 0]);
+  if (s.cutoutSaddle) cutoutSaddle(b, saddleTop, add(postTop, [0, 0.01, 0]), s.saddleLength ?? 0.245);
+  else saddle(b, s, saddleTop, add(postTop, [0, 0.012, 0]));
 
   /* ---- Kokpit ---- */
   const stemBase = add(htTop, mul(up, s.stemHeight ?? 0.042));
   if (s.stemHeight && s.stemHeight > 0.042 && s.stemHeight <= 0.065) b.add('headset', 'black', lathe([[0.0143, 0.0115], [0.0172, 0.0115], [0.0172, s.stemHeight - 0.019], [0.0143, s.stemHeight - 0.019]], htTop, up, 36));
   if ((s.stemHeight ?? 0) > 0.065) b.add('stem', 'alu', cyl(add(htTop, mul(up, 0.01)), stemBase, 0.0115, 0.0115, 24));
   const clamp = add(add(stemBase, mul(fwd, s.stem)), [0, s.bar === 'swept' ? 0.035 : 0, 0]);
-  b.add('stem', 'black', lathe([[0.0145, -0.019], [0.0185, -0.019], [0.0195, -0.016], [0.0195, 0.016], [0.0185, 0.019], [0.0145, 0.019]], stemBase, up, 32),
-    loft([{ p: stemBase, rx: 0.0165, ry: 0.0165 }, { p: lerp(stemBase, clamp, 0.55), rx: 0.0145, ry: 0.0135 }, { p: clamp, rx: 0.021, ry: 0.0175 }], { seg: 22, exp: 3, up: [0, 1, 0], samples: 12 }),
-    lathe([[0.0162, -0.021], [0.0205, -0.021], [0.0205, 0.021], [0.0162, 0.021]], clamp, [0, 0, 1], 30));
-  b.add('stem', 'steel', ...[-0.013, 0.013].flatMap((z) => [0.0125, -0.0125].map((y) => cyl(add(clamp, [0.012, y, z]), add(clamp, [0.0225, y, z]), 0.0028, 0.0028, 10))));
-  b.add('headset', 'black', lathe([[0, 0.0275], [0.015, 0.0275], [0.0175, 0.025], [0.0175, 0.02], [0.0143, 0.02]], stemBase, up, 32));
-  const ends = cockpit(b, s, clamp);
+  if (!s.integratedCockpit) {
+    b.add('stem', 'black', lathe([[0.0145, -0.019], [0.0185, -0.019], [0.0195, -0.016], [0.0195, 0.016], [0.0185, 0.019], [0.0145, 0.019]], stemBase, up, 32),
+      loft([{ p: stemBase, rx: 0.0165, ry: 0.0165 }, { p: lerp(stemBase, clamp, 0.55), rx: 0.0145, ry: 0.0135 }, { p: clamp, rx: 0.021, ry: 0.0175 }], { seg: 22, exp: 3, up: [0, 1, 0], samples: 12 }),
+      lathe([[0.0162, -0.021], [0.0205, -0.021], [0.0205, 0.021], [0.0162, 0.021]], clamp, [0, 0, 1], 30));
+    b.add('stem', 'steel', ...[-0.013, 0.013].flatMap((z) => [0.0125, -0.0125].map((y) => cyl(add(clamp, [0.012, y, z]), add(clamp, [0.0225, y, z]), 0.0028, 0.0028, 10))));
+    b.add('headset', 'black', lathe([[0, 0.0275], [0.015, 0.0275], [0.0175, 0.025], [0.0175, 0.02], [0.0143, 0.02]], stemBase, up, 32));
+  }
+  const ends = s.integratedCockpit ? { ...integratedCockpit(b, htTop, clamp, s.barWidth), shifter: null } : cockpit(b, s, clamp);
+  if (s.computerMount) computerMount(b, clamp);
+  if (s.axleLever) axleLever(b, front, -legZ - 0.006);
 
   /* ---- Przewody ---- */
   const side: P = add(lerp(htBot, htTop, 0.55), [0.012, 0, 0]);
   const fl = ends.frontLever, rl = ends.rearLever;
   const loop = s.bar === 'drop' ? 0.05 : 0.085;
+  // W kokpicie zintegrowanym przewody idą środkiem. Widać je tylko przy zaciskach i przy przerzutce.
+  if (s.integratedCockpit) {
+    b.add('front_brake_hose', 'plastic', tube([add(frontCal, [0.03, 0.05, -0.002]), add(frontCal, [0.012, 0.03, -0.006]), add(frontCal, [0.004, 0.008, 0.004])], 0.0026, { seg: 8 }));
+    b.add('rear_brake_hose', 'plastic', tube([add(rearCal, [0.05, -0.034, 0.006]), add(rearCal, [0.028, -0.03, -0.004]), add(rearCal, [0.006, -0.02, 0.004])], 0.0026, { seg: 8 }));
+    b.add('shift_cable', 'plastic', tube([[rear[0] + 0.002, rear[1] + 0.028, dz + 0.002], [rear[0] - 0.034, rear[1] + 0.05, dz + 0.012], [rear[0] - 0.066, rear[1] + 0.034, dz + 0.018], [rear[0] - 0.07, rear[1] - 0.004, dz + 0.018], add(hang, [-0.05, -0.002, 0.014])], 0.0023, { seg: 8, samples: 40 }));
+  } else
   b.add('front_brake_hose', 'plastic', tube(s.brake === 'disc'
     ? [fl, add(lerp(fl, clamp, 0.5), [loop, 0.0, -0.005]), add(side, [0.075, -0.03, -0.04]), add(crown, [0.03, -0.07, -legZ - 0.012]), add(lerp(crown, front, 0.6), [-0.012, 0, -legZ - 0.02]), add(frontCal, [0.004, 0.045, -0.012]), frontCal]
     : [fl, add(lerp(fl, clamp, 0.5), [loop, 0.02, 0]), add(side, [0.09, 0.02, -0.02]), frontCal], 0.0026, { seg: 8 }));
   const dtIn = add(lerp(dtTop, dtBot, 0.08), [0, 0.012, 0.024]);
-  b.add('rear_brake_hose', 'plastic', tube([rl, add(lerp(rl, clamp, 0.5), [loop * 0.9, 0, 0.004]), add(side, [0.07, -0.02, 0.05]), dtIn], 0.0026, { seg: 8 }),
+  if (!s.integratedCockpit) b.add('rear_brake_hose', 'plastic', tube([rl, add(lerp(rl, clamp, 0.5), [loop * 0.9, 0, 0.004]), add(side, [0.07, -0.02, 0.05]), dtIn], 0.0026, { seg: 8 }),
     tube(s.brake === 'disc' ? [[-0.05, s.bb + 0.012, -0.047], lerp([-0.05, s.bb + 0.012, -0.05], [rear[0], rear[1], -0.07], 0.5), add(rearCal, [0.05, -0.012, -0.012]), rearCal]
       : [add(seatAt(s.seatTube - 0.09), [-0.018, 0, 0.006]), add(rearCal, [0.02, 0.055, 0.02]), rearCal], 0.0026, { seg: 8 }));
   if (ends.shifter && !s.wireless) {
@@ -323,14 +350,17 @@ export function buildBike(s: BikeSpec): BikeBuilder {
 
 function tracedFrame(b: BikeBuilder, f: TracedFrame, rear: P, dz: number) {
   for (const t of f.tubes) for (const sign of t.mirrored ? [1, -1] : [1]) {
-    const st = t.stations.map((q): Station => ({ p: [q.p[0], q.p[1], Math.abs(q.p[2]) * sign], rx: q.w / 2, ry: q.h / 2 }));
+    const st = t.stations.map((q): Station => ({ p: [q.p[0], q.p[1], t.mirrored ? Math.abs(q.p[2]) * sign : q.p[2]], rx: q.w / 2, ry: q.h / 2 }));
     const a = st[0]!.p, z = st.at(-1)!.p;
     const steep = Math.abs(z[1] - a[1]) > Math.abs(z[0] - a[0]) * 1.8;
-    b.add(t.part, t.material ?? 'paint', loft(st, { seg: 30, exp: 2.5, up: steep ? [1, 0, 0] : [0, 1, 0], samples: st.length * 10, smooth: true }));
+    // Główka, widelec i sztyca mają przekrój leżący zawsze w płaszczyźnie roweru, także gdy rura skręca.
+    if (['head_tube', 'front_fork', 'seatpost'].includes(t.part)) b.add(t.part, t.material ?? (t.part === 'seatpost' ? 'black' : 'paint'), loft(st.map((q): Station => ({ p: q.p, rx: q.ry!, ry: q.rx })), { seg: 34, exp: 2.7, up: [0, 0, 1], samples: st.length * 10, smooth: true }));
+    else b.add(t.part, t.material ?? 'paint', loft(st, { seg: 30, exp: 2.5, up: steep ? [1, 0, 0] : [0, 1, 0], samples: st.length * 10, smooth: true }));
   }
   const stays = (['swingarm', 'chain_stays'] as const).find((p) => b.parts.has(p));
   if (stays) for (const sign of [1, -1]) b.add(stays, 'paint', dropout(rear, dz * sign));
   for (const [lo, hi] of f.cages) cage(b, lo, hi);
+  for (const [lo, hi] of f.mounts ?? []) bottleMount(b, lo, hi);
   if (!f.suspension) return;
   const { pivot, linkTop, linkBottom, shockFront } = f.suspension;
   for (const z of [1, -1]) {
@@ -531,7 +561,7 @@ function wheel(b: BikeBuilder, s: BikeSpec, side: 'front' | 'rear', c: P, half: 
   const va = rad(side === 'front' ? 112 : 64);
   const vp = (r: number): P => [c[0] + Math.cos(va) * r, c[1] + Math.sin(va) * r, 0];
   b.add(id('rim'), 'brass', cyl(vp(ro - d), vp(ro - d - 0.03), 0.0029, 0.0026, 10));
-  const count = 28;
+  const count = s.spokes ?? 28;
   const rFl = side === 'front' ? 0.0235 : 0.027;
   const flZ = side === 'front' ? [0.027, -0.03] : [0.013, -0.031];
   for (let i = 0; i < count; i++) {
@@ -555,19 +585,22 @@ function wheel(b: BikeBuilder, s: BikeSpec, side: 'front' | 'rear', c: P, half: 
 
 function discBrake(b: BikeBuilder, s: BikeSpec, side: 'front' | 'rear', c: P, z: number, ang: number): P {
   const r = s.rotor / 2;
-  const sh = new THREE.Shape();
-  for (let i = 0; i <= 144; i++) { const a = (i / 144) * Math.PI * 2; const q = r + Math.cos(a * 12) * 0.0016; if (i) sh.lineTo(Math.cos(a) * q, Math.sin(a) * q); else sh.moveTo(q, 0); }
-  const band = 0.0155;
-  sh.holes.push(circlePath(0, 0, r - band));
-  for (let i = 0; i < 36; i++) { const a = (i / 36) * Math.PI * 2; const q = r - 0.0045 - (i % 3) * 0.0036; sh.holes.push(circlePath(Math.cos(a) * q, Math.sin(a) * q, 0.0017)); }
-  const rot = plate(sh, [c[0], c[1], z], 0.0018, { curveSegments: 40 });
-  rot.outline = [{ t: 'ring', c: [c[0], c[1]], r: r - band / 2, w: band, z }];
-  b.add(`${side}_disc`, 'polished', rot);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    b.add(`${side}_disc`, 'black', loft([{ p: [c[0] + Math.cos(a) * 0.02, c[1] + Math.sin(a) * 0.02, z], rx: 0.0011, ry: 0.0065 }, { p: [c[0] + Math.cos(a + 0.34) * (r - band + 0.002), c[1] + Math.sin(a + 0.34) * (r - band + 0.002), z], rx: 0.0011, ry: 0.0042 }], { seg: 8, exp: 5, up: [-Math.sin(a), Math.cos(a), 0] }));
+  if (s.finRotors) finRotor(b, side, c, z, r);
+  else {
+    const sh = new THREE.Shape();
+    for (let i = 0; i <= 144; i++) { const a = (i / 144) * Math.PI * 2; const q = r + Math.cos(a * 12) * 0.0016; if (i) sh.lineTo(Math.cos(a) * q, Math.sin(a) * q); else sh.moveTo(q, 0); }
+    const band = 0.0155;
+    sh.holes.push(circlePath(0, 0, r - band));
+    for (let i = 0; i < 36; i++) { const a = (i / 36) * Math.PI * 2; const q = r - 0.0045 - (i % 3) * 0.0036; sh.holes.push(circlePath(Math.cos(a) * q, Math.sin(a) * q, 0.0017)); }
+    const rot = plate(sh, [c[0], c[1], z], 0.0018, { curveSegments: 40 });
+    rot.outline = [{ t: 'ring', c: [c[0], c[1]], r: r - band / 2, w: band, z }];
+    b.add(`${side}_disc`, 'polished', rot);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      b.add(`${side}_disc`, 'black', loft([{ p: [c[0] + Math.cos(a) * 0.02, c[1] + Math.sin(a) * 0.02, z], rx: 0.0011, ry: 0.0065 }, { p: [c[0] + Math.cos(a + 0.34) * (r - band + 0.002), c[1] + Math.sin(a + 0.34) * (r - band + 0.002), z], rx: 0.0011, ry: 0.0042 }], { seg: 8, exp: 5, up: [-Math.sin(a), Math.cos(a), 0] }));
+    }
+    b.add(`${side}_disc`, 'black', lathe([[0.0135, z - 0.0035], [0.0225, z - 0.0035], [0.0235, z - 0.001], [0.0235, z + 0.002], [0.0135, z + 0.002], [0.0135, z - 0.0035]], [c[0], c[1], 0], [0, 0, 1], 36));
   }
-  b.add(`${side}_disc`, 'black', lathe([[0.0135, z - 0.0035], [0.0225, z - 0.0035], [0.0235, z - 0.001], [0.0235, z + 0.002], [0.0135, z + 0.002], [0.0135, z - 0.0035]], [c[0], c[1], 0], [0, 0, 1], 36));
 
   const dir: P = [Math.cos(ang), Math.sin(ang), 0];
   const at = (q: number, dzz: number): P => [c[0] + dir[0] * q, c[1] + dir[1] * q, z + dzz];

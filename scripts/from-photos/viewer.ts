@@ -7,7 +7,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 
 export interface ViewerData { glb: string; czesci: Record<string, string>; wymiary: [string, string][] }
 export interface Shot { matrix: number[]; fov: number; size: [number, number]; steer: number; axis: [number, number, number]; origin: [number, number, number] }
-declare global { interface Window { __gotowe?: boolean; __zdjecie?: (shot: Shot) => string; __widok?: (name: string) => void } }
+declare global { interface Window { __gotowe?: boolean; __zdjecie?: (shot: Shot) => HTMLCanvasElement; __widok?: (name: string) => void } }
 
 const data = JSON.parse(document.getElementById('dane')!.textContent!) as ViewerData;
 const host = document.getElementById('scena')!;
@@ -15,6 +15,8 @@ const info = document.getElementById('czesc')!;
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.shadowMap.enabled = true;
+// Rower i światło się nie ruszają, więc cień wystarczy policzyć raz.
+renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
 host.append(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -30,7 +32,7 @@ scene.add(sun, floor);
 const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 30);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.minDistance = 0.5; controls.maxDistance = 7; controls.maxPolarAngle = Math.PI * 0.52;
-const VIEWS: Record<string, [number, number, number]> = { skos: [0.62, 0.3, -1], lewa: [0, 0.05, -1], prawa: [0, 0.05, 1], przod: [1, 0.12, -0.0001], tyl: [-1, 0.12, -0.0001] };
+const VIEWS: Record<string, [number, number, number]> = { skos: [0.62, 0.3, -1], lewa: [0, 0.05, -1], prawa: [0, 0.05, 1], przod: [1, 0.12, -0.0001], tyl: [-1, 0.12, -0.0001], gora: [-0.12, 1, -0.1] };
 function view(name: string) {
   const d = new THREE.Vector3(...(VIEWS[name] ?? VIEWS.skos!)).normalize();
   // Najmniejsza odległość, z której mieści się cały rower.
@@ -44,14 +46,19 @@ function view(name: string) {
   }
   camera.position.copy(controls.target).addScaledVector(d, dist); controls.update();
 }
-function resize() { const w = host.clientWidth, h = host.clientHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+function resize() { const w = host.clientWidth, h = host.clientHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); draw(); }
+/** Rysuje tylko wtedy, gdy coś się zmieniło. Stojący rower nie zużywa baterii ani procesora. */
+let waiting = 0;
+function draw() { waiting ||= requestAnimationFrame(() => { waiting = 0; controls.update(); renderer.render(scene, camera); }); }
+function drawNow() { cancelAnimationFrame(waiting); waiting = 0; renderer.render(scene, camera); }
+controls.addEventListener('change', draw);
 
 /** Napisy wczytujemy z adresów data:, bo strona z podglądem może zabraniać adresów blob:. */
 const pictures = (parser: GLTFParser) => ({
   name: 'napisy',
   async loadTexture(index: number) {
-    const json = parser.json as { textures: { source: number }[]; images: { bufferView: number; mimeType: string }[] };
-    const image = json.images[json.textures[index]!.source]!;
+    const json = parser.json as { textures: { source?: number; extensions?: { EXT_texture_webp?: { source: number } } }[]; images: { bufferView: number; mimeType: string }[] };
+    const texture = json.textures[index]!, image = json.images[texture.extensions?.EXT_texture_webp?.source ?? texture.source!]!;
     const bytes = new Uint8Array(await parser.getDependency('bufferView', image.bufferView) as ArrayBuffer);
     let s = ''; for (const c of bytes) s += String.fromCharCode(c);
     const t = await new THREE.TextureLoader().loadAsync(`data:${image.mimeType};base64,${btoa(s)}`);
@@ -63,10 +70,10 @@ const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register(p
 const bike = gltf.scene;
 bike.traverse((o) => { if (o instanceof THREE.Mesh) { const flat = (o.material as THREE.Material).transparent; o.castShadow = !flat; o.receiveShadow = true; if (flat) (o.material as THREE.Material).depthWrite = false; } });
 scene.add(bike);
-/** Co setny wierzchołek wystarcza, żeby znać obrys roweru. */
+/** Co dwudziesty wierzchołek wystarcza, żeby znać obrys roweru. */
 const hull: THREE.Vector3[] = [];
 bike.updateMatrixWorld(true);
-bike.traverse((o) => { if (o instanceof THREE.Mesh) { const a = o.geometry.getAttribute('position'); for (let i = 0; i < a.count; i += 100) hull.push(new THREE.Vector3().fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld)); } });
+bike.traverse((o) => { if (o instanceof THREE.Mesh) { const a = o.geometry.getAttribute('position'); for (let i = 0; i < a.count; i += 20) hull.push(new THREE.Vector3().fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld)); } });
 
 const partOf = (o: THREE.Object3D | null): string | null => { for (; o; o = o.parent) if (data.czesci[o.name]) return o.name; return null; };
 const glow = new THREE.Color('#e5372a');
@@ -77,6 +84,7 @@ function choose(id: string | null) {
   original.clear(); chosen = id;
   info.textContent = id ? data.czesci[id]! : 'Kliknij część roweru, żeby zobaczyć jej nazwę.';
   if (id) bike.getObjectByName(id)?.traverse((o) => { if (o instanceof THREE.Mesh) { original.set(o, o.material); const c = (o.material as THREE.MeshStandardMaterial).clone(); c.emissive.copy(glow); c.emissiveIntensity = 0.55; o.material = c; } });
+  draw();
 }
 const ray = new THREE.Raycaster();
 let down: [number, number] = [0, 0];
@@ -91,7 +99,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 document.querySelectorAll<HTMLButtonElement>('[data-widok]').forEach((b) => b.addEventListener('click', () => view(b.dataset.widok!)));
 document.getElementById('wymiary')!.replaceChildren(...data.wymiary.flatMap(([k, v]) => { const a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; return [a, b]; }));
 
-window.__widok = (name) => { view(name); renderer.render(scene, camera); };
+window.__widok = (name) => { resize(); view(name); drawNow(); };
 window.__zdjecie = (shot) => {
   const cam = new THREE.PerspectiveCamera(shot.fov, shot.size[0] / shot.size[1], 0.05, 30);
   cam.matrixAutoUpdate = false; cam.matrix.set(...(shot.matrix as Parameters<THREE.Matrix4['set']>)).invert(); cam.updateMatrixWorld(true);
@@ -103,16 +111,16 @@ window.__zdjecie = (shot) => {
   pivot.quaternion.setFromAxisAngle(new THREE.Vector3(...shot.axis), shot.steer);
   const size = renderer.getSize(new THREE.Vector2()), ratio = renderer.getPixelRatio();
   renderer.setPixelRatio(1); renderer.setSize(...shot.size); floor.visible = false;
+  // Obraz trzeba skopiować od razu, bo za chwilę płótno wróci do rozmiaru strony.
   renderer.render(scene, cam);
-  const url = renderer.domElement.toDataURL('image/png');
+  const copy = document.createElement('canvas'); [copy.width, copy.height] = shot.size; copy.getContext('2d')!.drawImage(renderer.domElement, 0, 0);
   pivot.quaternion.identity(); pivot.updateMatrixWorld(true);
   for (const [g, parent] of front) parent.attach(g);
   pivot.removeFromParent(); floor.visible = true;
   renderer.setPixelRatio(ratio); renderer.setSize(size.x, size.y);
-  return url;
+  return copy;
 };
 
 new ResizeObserver(resize).observe(host);
 resize(); choose(null); view('skos');
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
 window.__gotowe = true;

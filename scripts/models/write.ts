@@ -1,9 +1,9 @@
 /** Zapisuje model roweru opisany przez BikeSpec: {model.glb,manifest.json,schematic.json}. */
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { ALL_EXTENSIONS, KHRMaterialsClearcoat, KHRMaterialsEmissiveStrength } from '@gltf-transform/extensions';
-import { meshopt } from '@gltf-transform/functions';
-import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
+import { ALL_EXTENSIONS, EXTTextureWebP, KHRMaterialsClearcoat, KHRMaterialsEmissiveStrength } from '@gltf-transform/extensions';
+import { meshopt, weld } from '@gltf-transform/functions';
+import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { requireRegistryEntry } from '../../src/domain/registry';
@@ -11,7 +11,7 @@ import { modelManifestSchema, schematicSchema, type ModelManifest } from '../../
 import { buildBike, type BikeBuilder, type BikeSpec } from './bike';
 import { MATERIALS, type Mat } from './materials';
 
-await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
+await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
 
 /** Model miejski używa celowo innej konwencji nazw, żeby sprawdzać adapter na prawdziwym pliku. */
@@ -47,10 +47,21 @@ function hotspots(id: string, b: BikeBuilder): ModelManifest['components'] {
 /** Materiały, które przyjmują kolor części. Stal, guma i mosiądz zostają sobą. */
 const TINTED = new Set(['paint', 'black', 'carbon', 'alu', 'plastic', 'accent', 'dark_steel', 'brass', 'sidewall', 'saddle', 'leather']);
 
-export interface ModelInfo { dir: string; label: string; demo: boolean; copyright: string; thumbnail: string | null; bicycleType?: string }
+export interface ModelInfo { dir: string; label: string; demo: boolean; copyright: string; thumbnail: string | null; bicycleType?: string; /** Usuwa trójkąty, których brak nie zmienia kształtu o więcej niż 0,1 mm. */ light?: boolean }
 
-/** Kawałek powierzchni części z obrazem: napis albo naklejka ze zdjęcia. Obraz to PNG z przezroczystością. */
-export interface Decal { part: string; name: string; position: number[]; normal: number[]; uv: number[]; index: number[]; png: Uint8Array }
+/** Kawałek powierzchni części z obrazem: napis albo naklejka ze zdjęcia. Obraz to WebP z przezroczystością. */
+export interface Decal { part: string; name: string; position: number[]; normal: number[]; uv: number[]; index: number[]; image: Uint8Array }
+
+/** Łączy trójkąty tam, gdzie kształt, połysk i położenie napisu się nie zmieniają. Telefon rysuje wtedy kilka razy mniej. */
+function lighten(doc: Document) {
+  for (const p of doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())) {
+    const position = p.getAttribute('POSITION')!, normal = p.getAttribute('NORMAL')!.getArray() as Float32Array, uv = p.getAttribute('TEXCOORD_0')?.getArray() as Float32Array | undefined, index = p.getIndices()!;
+    const count = position.getCount(), step = uv ? 5 : 3, attributes = new Float32Array(count * step);
+    for (let i = 0; i < count; i++) { attributes.set(normal.subarray(i * 3, i * 3 + 3), i * step); if (uv) attributes.set(uv.subarray(i * 2, i * 2 + 2), i * step + 3); }
+    const [less] = MeshoptSimplifier.simplifyWithAttributes(new Uint32Array(index.getArray()!), position.getArray() as Float32Array, 3, attributes, step, uv ? [0.001, 0.001, 0.001, 0.05, 0.05] : [0.001, 0.001, 0.001], null, 0, 0.0001, ['ErrorAbsolute']);
+    index.setArray(new Uint32Array(less));
+  }
+}
 
 export async function writeModel(spec: BikeSpec, info: ModelInfo, decals: Decal[] = []) {
   const b = buildBike(spec);
@@ -83,7 +94,8 @@ export async function writeModel(spec: BikeSpec, info: ModelInfo, decals: Decal[
   const picture = (d: Decal) => {
     let m = pictures.get(d.name);
     if (!m) {
-      m = doc.createMaterial(`napis_${d.name}`).setBaseColorTexture(doc.createTexture(d.name).setImage(d.png).setMimeType('image/png')).setMetallicFactor(0).setRoughnessFactor(0.45).setAlphaMode('BLEND');
+      doc.createExtension(EXTTextureWebP).setRequired(true);
+      m = doc.createMaterial(`napis_${d.name}`).setBaseColorTexture(doc.createTexture(d.name).setImage(d.image).setMimeType('image/webp')).setMetallicFactor(0).setRoughnessFactor(0.45).setAlphaMode('BLEND');
       m.getBaseColorTextureInfo()!.setWrapS(33071).setWrapT(33071);
       pictures.set(d.name, m);
     }
@@ -131,6 +143,11 @@ export async function writeModel(spec: BikeSpec, info: ModelInfo, decals: Decal[
   }
   Object.assign(components, hotspots(spec.id, b));
 
+  if (info.light) {
+    await doc.transform(weld());
+    lighten(doc);
+    triangles = doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives()).reduce((s, p) => s + p.getIndices()!.getCount() / 3, 0);
+  }
   await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium', quantizePosition: 14, quantizeNormal: 10 }));
   const dir = info.dir;
   await mkdir(dir, { recursive: true });

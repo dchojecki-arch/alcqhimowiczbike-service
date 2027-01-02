@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { SPECS } from '../models/specs';
 import { openPage } from './browser';
-import { locateCloseUps, makeDecals, unitTo } from './decals';
+import { locateCloseUps, makeDecals, startPictures, unitTo, within } from './decals';
 import { geometry, locate, projector, type Pose, type V2, type V3 } from './fit';
 
 const spec = SPECS.find((s) => s.id === 'full-suspension-bike')!;
@@ -31,10 +31,11 @@ it('kładzie napis na powierzchni części, na drugiej stronie i na drugim kole'
   const tyre = (a: number, r: number) => at([c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r, spec.tireW / 2]);
   const tube = (t: number, d: number) => at([0.004 + t * 0.5, spec.bb + 0.004 + t * 0.549 + d, 0.028]);
   const litery = { kolor: '#ffffff', ksztalty: [[[0, 0], [1, 0], [1, 1], [0, 1]]] as [number, number][][] };
-  const out = await makeDecals([
+  const list: Parameters<typeof startPictures>[0] = [
     { nazwa: 'opona', czesc: 'rear_tire', miejsce: { plik: 'bok.png', rogi: [tyre(2, mid + 0.008), tyre(1.8, mid + 0.008), tyre(1.8, mid - 0.008), tyre(2, mid - 0.008)] }, litery, druga_strona: false, kopie: [{ czesc: 'front_tire', obrot: 90 }] },
     { nazwa: 'rama', czesc: 'down_tube', miejsce: { plik: 'bok.png', rogi: [tube(0.4, 0.01), tube(0.6, 0.01), tube(0.6, -0.005), tube(0.4, -0.005)] }, litery, druga_strona: true, kopie: [] },
-  ], spec, [side], tools.page, async () => 'data:,');
+  ];
+  const out = await makeDecals(list, spec, [side], await startPictures(list, tools.page, async () => undefined));
   expect(out.map((d) => d.part)).toEqual(['rear_tire', 'front_tire', 'down_tube', 'down_tube']);
   const radius = (d: (typeof out)[number], o: V3) => Math.hypot(d.position[0]! - o[0], d.position[1]! - o[1]);
   expect(radius(out[0]!, g.rear)).toBeCloseTo(radius(out[1]!, g.front), 4);
@@ -52,4 +53,22 @@ it('kładzie napis na powierzchni części, na drugiej stronie i na drugim kole'
 
 it('zbliżenie wskazuje punkt, którego nie ma na modelu: mówi który', () => {
   expect(() => locateCloseUps([{ plik: 'z.png', pary: Array.from({ length: 5 }, () => ({ tu: [1, 1] as V2, tam: { plik: 'bok.png', punkt: [1, 1] as V2 }, czesc: 'down_tube' })) }], spec, { poses: [side], focal: 1000 }, [size])).toThrow(/bok\.png \[1, 1\].*down_tube/);
+});
+
+it('kładzie napis od góry, tylko w środku obrysu', async () => {
+  const rogi: V2[] = [[0, 0], [100, 0], [100, 20], [0, 20]], x = 100, half = 6;
+  const list: Parameters<typeof startPictures>[0] = [{
+    nazwa: 'góra', czesc: 'top_tube', obraz: { plik: 'bok.png', rogi: rogi as [V2, V2, V2, V2] }, obrys: [[0, 0], [50, 0], [50, 20], [0, 20]],
+    miejsce: { z_gory: [[x, -half], [x + 60, -half], [x + 60, half], [x, half]] }, litery: { kolor: '#ffffff', ksztalty: [[[0, 0], [1, 0], [1, 1]]] }, druga_strona: false, kopie: [],
+  }];
+  const [d] = await makeDecals(list, spec, [side], await startPictures(list, tools.page, async () => undefined));
+  const xs = d!.position.filter((_, i) => i % 3 === 0);
+  expect(Math.min(...xs)).toBeCloseTo(x / 1000, 2);
+  expect(Math.max(...xs)).toBeLessThan((x + 35) / 1000);
+  expect(d!.normal[1]).toBeGreaterThan(0.5);
+}, 60_000);
+
+it('rozpoznaje punkt w obrysie i tuż przy nim', () => {
+  const box: V2[] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  expect([within(box, [5, 5], 0), within(box, [11, 5], 2), within(box, [13, 5], 2)]).toEqual([true, true, false]);
 });

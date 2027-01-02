@@ -27,14 +27,14 @@ Brakuje ważnej strony? Zbuduj model z tego, co jest, i napisz, których częśc
 3. Odczytaj punkty na siatce pikseli. Najpierw całe zdjęcie, potem wycinek 150–250 px wokół każdego punktu:
    `npm run rower:siatka -- zdjecie.jpg siatka.png [x0 y0 x1 y1]`
 4. Wpisz punkty do `rower.json` (niżej). Na zdjęciu potrzeba co najmniej 5 punktów, najlepiej 8–10, i po 4 punkty na zewnętrznej krawędzi każdej opony. Punkt zasłonięty pomiń.
-5. Zbuduj model: `npm run rower:model -- <folder>/rower.json`. Wynik trafia do `<folder>/wynik`.
-6. Obejrzyj **wszystkie** `porownanie-NN.png`: zdjęcie, zdjęcie z nałożonym modelem, sam model. Rama, koła, siodło i kierownica mają się pokrywać.
+5. Zbuduj model: `npm run rower:model -- <folder>/rower.json`. Wynik trafia do `<folder>/wynik` po około pół minuty.
+6. Obejrzyj **wszystkie** `porownanie-NN.jpg`: zdjęcie, zdjęcie z nałożonym modelem, sam model. Mają bok 1600 px, a pełną ostrość daje dopisek `--pelne`. Rama, koła, siodło i kierownica mają się pokrywać.
 7. Popraw i zbuduj ponownie. Zwykle wystarczają 2–3 rundy.
    - `blad_px` powyżej 4 px przy boku 1200 px albo jeden punkt daleko przed innymi w `najgorsze_punkty`: sprawdź go na siatce. To najczęściej zamieniona strona lewa i prawa.
    - Punkty się zgadzają, a część wygląda inaczej: zmień `cechy` lub `kolory`.
    - Rama ma inny kształt niż typowa: odrysuj ją (niżej, „Nietypowa rama”).
    - Innej części nie ma w generatorze: dodaj ją w `scripts/models/bike.ts`, a potem uruchom `npm run models` i sprawdź, że `git status` nie pokazuje zmian w `public/models`.
-8. Oddaj `render-skos.png` i `podglad.html`. Napisz, co jest uproszczone i czego nie było widać.
+8. Oddaj `render-skos.png`, `podglad.html` i `model.glb`, który serwis wgrywa w Paszporcie roweru (limit 8 MB). Napisz, co jest uproszczone i czego nie było widać.
 
 ## Punkty
 
@@ -95,6 +95,9 @@ Gięte rury, rama karbonowa i zawieszenie z damperem pod rurą górną nie wyjd�
 - Główka ramy, mufa suportu i haki powstają same. Rura ma w nie wchodzić, a nie kończyć się przed nimi.
 - Gumowa osłona na rurze to druga rura o nieco większej grubości z `"material": "guma"`.
 - Przydatne `cechy` przy rowerach górskich: `straightFork`, `stanchions`, `sidewall`, `directMount` (zębatka wprost na korbie), `crankAngle`, `blackCassette`, `wireless` (przerzutka z baterią), `dropper`, `barSweep` (cofnięcie końców kierownicy w metrach), `pulleys` (rolki przerzutki względem osi koła).
+- Przydatne `cechy` przy szosie: `integratedCockpit` (kierownica i mostek w jednym), `roadGroup` (korba, przerzutki i kaseta szosowe), `cutoutSaddle`, `clipPedals`, `finRotors`, `computerMount`, `axleLever` (dźwignia osi), `spokes` (liczba szprych), `rearCaliperAngle`.
+- Ramę aero odrysuj razem z `head_tube`, `front_fork` i `seatpost`. Generator nie rysuje wtedy swoich wersji tych części.
+- Uchwyt na bidon bez koszyka: w `koszyki` dodaj `"sama_listwa": true`.
 
 ## Napisy i naklejki
 
@@ -112,6 +115,7 @@ Dodaj je po dopasowaniu wymiarów i kształtu ramy, bo leżą na gotowym modelu.
 
 - `rogi`: lewy górny, prawy górny, prawy dolny, lewy dolny, tak jak czyta się napis. `miejsce` mówi, gdzie napis leży na rowerze, `obraz` (opcjonalnie) skąd wziąć ostrzejszą wersję. Oba czworokąty muszą obejmować to samo.
 - Duże, proste logo odrysuj jako `litery`: krawędzie są ostre nawet przy małym zdjęciu. Drobne napisy i kolorowe naklejki bierz ze zdjęcia, z `maska` (ciemne lub jasne litery na gładkim tle) albo `obrys` (kształt naklejki).
+- Napis widoczny tylko z góry, na przykład na rurze górnej: w `miejsce` podaj `{ "z_gory": [[x, z], …] }` w milimetrach modelu, a w `obraz` rogi na zdjęciu. Położenie jest wtedy oceną, więc zaznacz to w odpowiedzi.
 - `maska` z `zoltosc` oddziela żółty i beżowy od szarości, bieli i czerni. Zmierz wartości pikseli przed ustawieniem `od` i `do`.
 - `kopie` powtarzają napis z opony na drugim kole, `druga_strona` powtarza logo po drugiej stronie ramy.
 - `zblizenia` służą do wskazywania miejsc widocznych tylko z bliska. Potrzeba co najmniej 5 par, lepiej 8–10, rozłożonych po całym zdjęciu. Błąd w `raport.json` powyżej około 10 px zwykle oznacza źle dobraną parę.

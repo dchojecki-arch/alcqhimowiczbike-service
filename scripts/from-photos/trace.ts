@@ -29,6 +29,7 @@ export function traceFrame(input: Input, poses: Fit['poses']): TracedFrame {
       }),
     })),
     suspension: s && { pivot: flat(s.os_wahacza), linkTop: flat(s.lacznik_gora), linkBottom: flat(s.lacznik_dol), shockFront: flat(s.damper_przod) },
-    cages: input.koszyki.map((c): [V2, V2] => [flat(c.dol), flat(c.gora)]),
+    cages: input.koszyki.filter((c) => !c.sama_listwa).map((c): [V2, V2] => [flat(c.dol), flat(c.gora)]),
+    mounts: input.koszyki.filter((c) => c.sama_listwa).map((c): [V2, V2] => [flat(c.dol), flat(c.gora)]),
   };
 }
