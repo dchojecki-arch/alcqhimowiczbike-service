@@ -45,7 +45,7 @@ function hotspots(id: string, b: BikeBuilder): ModelManifest['components'] {
 }
 
 /** Materiały, które przyjmują kolor części. Stal, guma i mosiądz zostają sobą. */
-const TINTED = new Set(['paint', 'black', 'carbon', 'alu', 'plastic', 'accent', 'dark_steel', 'brass', 'saddle', 'leather']);
+const TINTED = new Set(['paint', 'black', 'carbon', 'alu', 'plastic', 'accent', 'dark_steel', 'brass', 'sidewall', 'saddle', 'leather']);
 
 export interface ModelInfo { dir: string; label: string; demo: boolean; copyright: string; thumbnail: string | null; bicycleType?: string }
 

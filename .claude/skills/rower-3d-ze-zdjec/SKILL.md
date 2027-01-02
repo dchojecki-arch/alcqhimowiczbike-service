@@ -11,10 +11,11 @@ Ty oglądasz zdjęcia i wskazujesz punkty. Skrypt liczy wymiary i położenie ap
 
 ## Zdjęcia
 
-Potrzeba 10–12 zdjęć, minimum 6: oba boki na wprost, przód, tył i cztery skosy, a do tego 2–4 ujęcia z góry pod skosem. Na zbliżeniach sprawdza się napęd, hamulce i napisy na oponie, ale nie wpisuje się ich do `zdjecia`.
+Najlepiej 10–12 zdjęć: oba boki na wprost, przód, tył i cztery skosy, a do tego 2–4 ujęcia z góry pod skosem. Minimum to oba boki i jeden skos z całym rowerem, plus zbliżenia. Na zbliżeniach sprawdza się napęd, hamulce i napisy na oponie, ale nie wpisuje się ich do `zdjecia`.
 
-- Jeden aparat, obiektyw 1×, bez zoomu, wszystkie w tej samej orientacji i rozdzielczości. Inny rozmiar zatrzymuje skrypt.
-- Cały rower w kadrze, z odległości 2–3 m. Rower stoi nieruchomo, z kierownicą na wprost, i nikt go między zdjęciami nie przestawia.
+- Jeden aparat, obiektyw 1×, bez zoomu i bez przycinania. Pion i poziom można mieszać. Inne proporcje boków zatrzymują skrypt.
+- Cały rower w kadrze, z odległości 2–3 m. Kierownica może być skręcona inaczej na każdym zdjęciu, skrypt to liczy.
+- Zdjęcie części roweru też można wpisać do `zdjecia`, jeśli widać na nim co najmniej 5 punktów.
 - JPG, PNG albo WebP. HEIC z iPhone'a trzeba wcześniej zamienić na JPG.
 
 Brakuje ważnej strony? Zbuduj model z tego, co jest, i napisz, których części nie widać. Nie zgaduj ich wyglądu w opisie.
@@ -31,7 +32,8 @@ Brakuje ważnej strony? Zbuduj model z tego, co jest, i napisz, których częśc
 7. Popraw i zbuduj ponownie. Zwykle wystarczają 2–3 rundy.
    - `blad_px` powyżej 4 px przy boku 1200 px albo jeden punkt daleko przed innymi w `najgorsze_punkty`: sprawdź go na siatce. To najczęściej zamieniona strona lewa i prawa.
    - Punkty się zgadzają, a część wygląda inaczej: zmień `cechy` lub `kolory`.
-   - Kształtu nie ma w generatorze: dodaj go w `scripts/models/bike.ts`, a potem uruchom `npm run models` i sprawdź, że `git status` nie pokazuje zmian w `public/models`.
+   - Rama ma inny kształt niż typowa: odrysuj ją (niżej, „Nietypowa rama”).
+   - Innej części nie ma w generatorze: dodaj ją w `scripts/models/bike.ts`, a potem uruchom `npm run models` i sprawdź, że `git status` nie pokazuje zmian w `public/models`.
 8. Oddaj `render-skos.png` i `podglad.html`. Napisz, co jest uproszczone i czego nie było widać.
 
 ## Punkty
@@ -67,8 +69,35 @@ Lewa i prawa strona są liczone od rowerzysty. Napęd jest po prawej.
 
 `typ` to `id` z `scripts/models/specs.ts` i daje wartości początkowe. Pełna lista pól jest w `scripts/from-photos/input.ts`, a identyfikatory części do `kolory` w `src/domain/registry.ts`. Kolor bierz z części równo oświetlonej, nie z odblasku ani z cienia.
 
+## Nietypowa rama
+
+Gięte rury, rama karbonowa i zawieszenie z damperem pod rurą górną nie wyjdą z typowych wzorów. Odrysuj je z jednego zdjęcia z boku, najlepiej lewego, bo nie zasłania go napęd:
+
+```json
+"rama_ze_zdjecia": {
+  "rury": [
+    { "czesc": "down_tube", "plik": "08.png", "punkty": [[410.7, 186, 18.7], [471.7, 282, 18.5]], "szerokosc_mm": [55, 58] },
+    { "czesc": "swingarm", "plik": "08.png", "punkty": [[579, 365, 15], [783.1, 376.7, 8.8]], "szerokosc_mm": [18, 12], "z_mm": [-36, -68], "obie_strony": true }
+  ],
+  "zawieszenie": {
+    "os_wahacza": { "plik": "08.png", "punkt": [578.7, 365.5], "z_mm": -43 },
+    "lacznik_gora": { "plik": "08.png", "punkt": [568.9, 236.4], "z_mm": -38 },
+    "lacznik_dol": { "plik": "08.png", "punkt": [582.3, 263.3], "z_mm": -38 },
+    "damper_przod": { "plik": "08.png", "punkt": [513.2, 216.7] }
+  },
+  "koszyki": []
+}
+```
+
+- Punkt rury to `[x, y, grubość]` w pikselach, na osi rury. Grubość mierz prostopadle do rury. Na prostej rurze wystarczą 2–3 punkty, na zgięciu dawaj je gęściej.
+- `szerokosc_mm` to wymiar w poprzek roweru. Oceń go na zdjęciu z przodu lub z góry.
+- `z_mm` to odległość od środka roweru: ujemna po lewej, dodatnia po prawej. Podaj ją dla rur tylnego trójkąta.
+- Główka ramy, mufa suportu i haki powstają same. Rura ma w nie wchodzić, a nie kończyć się przed nimi.
+- Przydatne `cechy` przy rowerach górskich: `straightFork`, `stanchions`, `sidewall`, `barSweep` (cofnięcie końców kierownicy w metrach), `pulleys` (rolki przerzutki względem osi koła).
+
 ## Granice
 
 - Model nie pokazuje rys, naklejek, napisów ani stanu zużycia. Nie nadaje się na dowód stanu roweru przy przyjęciu.
-- Nietypowe ramy (cargo, składane, damskie z niską ramą, tandemy) wymagają najpierw rozbudowy generatora.
+- Cargo, tandemy i rowery składane wymagają najpierw rozbudowy generatora.
+- Szerokość rur w poprzek roweru jest oceniona na oko, bo z boku jej nie widać.
 - Podany błąd `±` zakłada dobry rozmiar koła. Zły rozmiar skaluje wszystkie wymiary.

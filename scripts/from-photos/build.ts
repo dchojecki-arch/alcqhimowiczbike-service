@@ -7,11 +7,12 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { build } from 'vite';
 import { COMPONENT_REGISTRY } from '../../src/domain/registry';
-import type { BikeSpec } from '../models/bike';
+import type { BikeSpec, TracedFrame } from '../models/bike';
 import { writeModel } from '../models/write';
 import { dataUrl, openPage } from './browser';
 import { cameraMatrix, fit, PIVOT } from './fit';
 import { readInput } from './input';
+import { traceFrame } from './trace';
 import type { Shot, ViewerData } from './viewer';
 
 const input = process.argv[2];
@@ -24,13 +25,15 @@ const { data, base, photos } = await readInput(input);
 const { browser, page } = await openPage();
 const urls = await Promise.all(photos.map((p) => dataUrl(join(photosDir, p.plik))));
 const sizes = await page.evaluate((list) => Promise.all(list.map(async (src) => { const i = new Image(); i.src = src; await i.decode(); return [i.naturalWidth, i.naturalHeight] as [number, number]; })), urls);
-const size = sizes[0]!;
-const odd = photos.filter((_, i) => sizes[i]![0] !== size[0] || sizes[i]![1] !== size[1]);
-if (odd.length) throw new Error(`Wszystkie zdjęcia muszą mieć ten sam rozmiar i to samo powiększenie aparatu. Inne niż ${size.join('×')}: ${odd.map((p) => p.plik).join(', ')}.`);
+// Pion, poziom i zmniejszona kopia są w porządku, przycięte zdjęcie nie: ogniskowa liczy się od dłuższego boku.
+const ratio = (s: [number, number]) => Math.max(...s) / Math.min(...s);
+const odd = photos.filter((_, i) => Math.abs(ratio(sizes[i]!) / ratio(sizes[0]!) - 1) > 0.01);
+if (odd.length) throw new Error(`Zdjęcia muszą mieć te same proporcje i nie mogą być przycięte. Inne niż pierwsze: ${odd.map((p) => p.plik).join(', ')}.`);
 
-const result = fit(photos, base, size);
-const { steer, ...shape } = result.shape;
-const spec: BikeSpec = { ...base, ...shape };
+const result = fit(photos, base, sizes);
+const shape = result.shape;
+const traced: TracedFrame | undefined = data.rama_ze_zdjecia && traceFrame(data.rama_ze_zdjecia, result.poses);
+const spec: BikeSpec = { ...base, ...shape, traced };
 await writeModel(spec, { dir: out, label: data.nazwa, demo: false, copyright: data.nazwa, thumbnail: null, bicycleType: data.typ });
 
 const mm = (k: keyof typeof result.shape) => `${Math.round(result.shape[k] * 1000)} mm ± ${Math.max(1, Math.round(result.deviation[k] * 1000))}`;
@@ -57,9 +60,10 @@ await page.setContent(html);
 await page.waitForFunction(() => window.__gotowe === true);
 const axis: Shot['axis'] = [-Math.cos((shape.ha * Math.PI) / 180), Math.sin((shape.ha * Math.PI) / 180), 0];
 for (const [i, p] of result.poses.entries()) {
+  const size = p.size;
   const m = cameraMatrix(p.pose), t = [p.pose[3], p.pose[4], -p.pose[5]];
   const matrix = [...m.flatMap((r, k) => [...r, t[k]! - r[0] * PIVOT[0] - r[1] * PIVOT[1] - r[2] * PIVOT[2]]), 0, 0, 0, 1];
-  const shot: Shot = { matrix, fov: (2 * Math.atan(size[1] / 2 / result.focal) * 180) / Math.PI, size, steer: (steer * Math.PI) / 180, axis, origin: [shape.reach, shape.bb + shape.stack, 0] };
+  const shot: Shot = { matrix, fov: (2 * Math.atan(size[1] / 2 / p.focal) * 180) / Math.PI, size, steer: (p.steer * Math.PI) / 180, axis, origin: [shape.reach, shape.bb + shape.stack, 0] };
   const png = await page.evaluate(async ({ shot, photo }) => {
     const load = async (src: string) => { const i = new Image(); i.src = src; await i.decode(); return i; };
     const [a, b] = [await load(photo), await load(window.__zdjecie!(shot))];
@@ -84,6 +88,6 @@ for (const name of ['skos', 'lewa', 'prawa', 'przod']) {
 }
 await studio.browser.close();
 
-const report = { id: data.id, wymiary: Object.fromEntries(wymiary), blad_px: Number(result.rms.toFixed(2)), ogniskowa_px: Math.round(result.focal), blad_na_zdjeciu: Object.fromEntries(result.perPhoto.map((p) => [p.plik, Number(p.rms.toFixed(1))])), najgorsze_punkty: result.worst.map((w) => `${w.photo} ${w.name}: ${w.px.toFixed(1)} px`), rower: shape };
+const report = { id: data.id, wymiary: Object.fromEntries(wymiary), blad_px: Number(result.rms.toFixed(2)), ogniskowa_px: Math.round(result.focal), blad_na_zdjeciu: Object.fromEntries(result.perPhoto.map((p) => [p.plik, Number(p.rms.toFixed(1))])), najgorsze_punkty: result.worst.map((w) => `${w.photo} ${w.name}: ${w.px.toFixed(1)} px`), rower: shape, rama: traced };
 await writeFile(join(out, 'raport.json'), JSON.stringify(report, null, 2) + '\n');
 console.log(JSON.stringify(report, null, 2));

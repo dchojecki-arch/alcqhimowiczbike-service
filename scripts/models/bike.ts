@@ -15,7 +15,7 @@ export interface BikeSpec {
   fork: 'suspension' | 'rigid';
   bar: 'riser' | 'flat' | 'drop' | 'swept'; barWidth: number; stem: number;
   /** Wysokość mostka nad główką ramy i przesunięcie siodła na prętach, w metrach. */
-  stemHeight?: number; saddleShift?: number; saddleLength?: number;
+  stemHeight?: number; barSweep?: number; saddleShift?: number; saddleLength?: number;
   brake: 'disc' | 'rim'; rotor: number;
   /** Hamulec szczękowy na jednej śrubie zamiast V-brake. */
   rimBrake?: 'v' | 'caliper';
@@ -31,6 +31,24 @@ export interface BikeSpec {
   mergedPads?: boolean;
   /** Rama full: zamiast tylnego trójkąta ma wahacz, łącznik i damper. */
   rearSuspension?: boolean;
+  /** Kształt ramy odrysowany ze zdjęcia. Zastępuje typowe rury i tylny trójkąt, główka i mufa suportu zostają. */
+  traced?: TracedFrame;
+  /** Złote golenie widelca i tłoczysko dampera albo czarne. */
+  stanchions?: 'gold' | 'black';
+  /** Golenie widelca proste na całej długości, z osią koła wysuniętą na hakach. */
+  straightFork?: boolean;
+  /** Górna i dolna rolka przerzutki względem osi koła, w metrach. Zależy od biegu, na którym stoi łańcuch. */
+  pulleys?: [P2, P2];
+}
+
+/** Rura w metrach: kolejne punkty osi i przekrój (wysokość widoczna z boku, szerokość w poprzek roweru). */
+export interface TracedTube { part: 'top_tube' | 'down_tube' | 'seat_tube' | 'chain_stays' | 'seat_stays' | 'swingarm'; mirrored: boolean; stations: { p: P; h: number; w: number }[] }
+export interface TracedFrame {
+  tubes: TracedTube[];
+  /** Zawieszenie z łącznikiem przy rurze podsiodłowej i damperem pod rurą górną. Punkty w płaszczyźnie roweru. */
+  suspension?: { pivot: P2; linkTop: P2; linkBottom: P2; shockFront: P2 };
+  /** Koszyki na bidon: dolny i górny koniec podstawy na rurze. */
+  cages: [P2, P2][];
 }
 
 interface Built { pieces: { geometry: THREE.BufferGeometry; material: string }[]; outline: Outline[]; pivot: P }
@@ -67,17 +85,17 @@ export function buildBike(s: BikeSpec): BikeBuilder {
   /* ---- Rama ---- */
   const ttFront = add(htTop, mul(up, -0.032));
   const ttRear = seatAt(s.seatTube - s.topTubeDrop);
-  b.add('top_tube', 'paint', loft([
+  if (!s.traced) b.add('top_tube', 'paint', loft([
     { p: ttFront, rx: 0.02 * k, ry: 0.023 * k }, { p: lerp(ttFront, ttRear, 0.3), rx: 0.019 * k, ry: 0.018 * k }, { p: lerp(ttFront, ttRear, 0.7), rx: 0.017 * k, ry: 0.015 * k }, { p: ttRear, rx: 0.015 * k, ry: 0.015 * k },
   ], { seg: 28, exp: 2.4, up: [0, 1, 0], samples: 24 }));
   const dtTop = add(htBot, mul(up, 0.03));
   const dtBot: P = [0.004, s.bb + 0.004, 0];
   const dk = ebike ? 1.35 : 1;
-  b.add('down_tube', 'paint', loft([
+  if (!s.traced) b.add('down_tube', 'paint', loft([
     { p: dtTop, rx: 0.024 * k, ry: 0.03 * k }, { p: lerp(dtTop, dtBot, 0.22), rx: 0.027 * k * dk, ry: 0.026 * k * dk }, { p: lerp(dtTop, dtBot, 0.75), rx: 0.028 * k * dk, ry: 0.024 * k * dk }, { p: dtBot, rx: 0.031 * k, ry: 0.021 * k },
   ], { seg: 32, exp: 2.7, up: [0, 1, 0], samples: 26 }));
   b.add('seat_tube', 'paint',
-    loft([{ p: BB, rx: 0.026 * k, ry: 0.02 }, { p: seatAt(0.1), rx: 0.019, ry: 0.0185 }, { p: seatAt(s.seatTube), rx: 0.0178, ry: 0.0178 }], { seg: 28, up: [1, 0, 0], samples: 14 }),
+    ...(s.traced ? [] : [loft([{ p: BB, rx: 0.026 * k, ry: 0.02 }, { p: seatAt(0.1), rx: 0.019, ry: 0.0185 }, { p: seatAt(s.seatTube), rx: 0.0178, ry: 0.0178 }], { seg: 28, up: [1, 0, 0], samples: 14 })]),
     lathe([[0.0165, -0.038], [0.0245, -0.038], [0.0245, 0.038], [0.0165, 0.038], [0.0165, -0.038]], BB, [0, 0, 1], 40));
   b.add('head_tube', 'paint', loft([
     { p: htBot, rx: 0.0285 }, { p: lerp(htBot, htTop, 0.25), rx: 0.0255 }, { p: lerp(htBot, htTop, 0.7), rx: 0.023 }, { p: htTop, rx: 0.0245 },
@@ -85,7 +103,8 @@ export function buildBike(s: BikeSpec): BikeBuilder {
 
   const dz = 0.068;
   const drop = (z: number): P => [rear[0], rear[1], z];
-  if (s.rearSuspension) fullSuspension(b, { BB, rear, seatAt, seatDir, dtTop, dtBot, dz });
+  if (s.traced) tracedFrame(b, s.traced, rear, dz);
+  else if (s.rearSuspension) fullSuspension(b, { BB, rear, seatAt, seatDir, dtTop, dtBot, dz });
   else for (const sign of [1, -1]) {
     b.add('chain_stays', 'paint', loft([
       { p: [-0.012, s.bb - 0.002, 0.027 * sign], rx: 0.009, ry: 0.015 * k }, { p: [-0.075, s.bb + (s.R - s.bb) * 0.15, 0.041 * sign], rx: 0.0062, ry: 0.0135 * k },
@@ -112,14 +131,19 @@ export function buildBike(s: BikeSpec): BikeBuilder {
   const crown = add(htBot, mul(up, -0.03));
   b.add(forkId, 'black', cyl(add(htBot, mul(up, -0.012)), add(htTop, mul(up, 0.012)), 0.0143));
   if (s.fork === 'suspension') {
-    b.add(forkId, 'black', loft([-1, -0.55, 0, 0.55, 1].map((t): Station => ({ p: add(add(crown, mul(up, 0.012 * (1 - Math.abs(t)))), [0, 0, legZ * t]), rx: 0.021 + 0.006 * (1 - Math.abs(t)), ry: 0.018 })), { seg: 24, up, samples: 18, exp: 2.5 }));
+    // Proste golenie stoją przed osią sterów, więc korona i łącznik goleni sięgają do przodu.
+    const offset = s.straightFork ? s.rake * 0.55 : 0;
+    b.add(forkId, 'black', loft([-1, -0.55, 0, 0.55, 1].map((t): Station => ({ p: add(add(crown, mul(up, 0.012 * (1 - Math.abs(t)))), add(mul(fwd, offset * Math.min(1, Math.abs(t) * 1.3)), [0, 0, legZ * t])), rx: 0.021 + 0.006 * (1 - Math.abs(t)), ry: 0.018 })), { seg: 24, up, samples: 18, exp: 2.5 }));
     const legTop = add(crown, mul(up, 0.017));
-    const along = (d: number, z: number): P => add(add(legTop, mul(up, -d)), [0, 0, z]);
+    const along = (d: number, z: number): P => add(add(add(legTop, mul(up, -d)), mul(fwd, offset)), [0, 0, z]);
     const total = L - s.ht - 0.013 - 0.0;
     for (const z of [legZ, -legZ]) {
-      b.add(forkId, 'gold', cyl(along(0, z), along(0.24, z), 0.0175, 0.0175, 28));
+      b.add(forkId, s.stanchions === 'black' ? 'black' : 'gold', cyl(along(0, z), along(0.24, z), 0.0175, 0.0175, 28));
       b.add(forkId, z > 0 ? 'accent' : 'dark_steel', lathe([[0, 0.004], [0.012, 0.004], [0.0125, 0], [0.0175, 0]], along(-0.0005, z), up, 24));
-      const end = add(add(along(total, z), mul(fwd, s.rake)), [0, 0, -0.008 * Math.sign(z)]);
+      const end = add(add(along(total, z), mul(fwd, s.rake - offset)), [0, 0, -0.008 * Math.sign(z)]);
+      if (s.straightFork) b.add(forkId, 'black', loft([{ p: along(0.15, z), rx: 0.0218 }, { p: along(0.3, z), rx: 0.0212 }, { p: along(total - 0.03, z), rx: 0.0185 }, { p: along(total + 0.016, z), rx: 0.015 }], { seg: 28, samples: 20, up: fwd }),
+        loft([{ p: along(total - 0.012, z), rx: 0.012, ry: 0.022 }, { p: end, rx: 0.0105, ry: 0.0165 }, { p: add(end, mul(fwd, 0.012)), rx: 0.009, ry: 0.011 }], { seg: 20, up, samples: 10, exp: 2.6 }));
+      else
       b.add(forkId, 'black', loft([
         { p: along(0.155, z), rx: 0.0228 }, { p: along(0.17, z), rx: 0.0232 }, { p: along(0.3, z), rx: 0.0215 },
         { p: add(along(total - 0.05, z), mul(fwd, s.rake * 0.55)), rx: 0.0165, ry: 0.0195 }, { p: end, rx: 0.0115, ry: 0.017 },
@@ -192,8 +216,8 @@ export function buildBike(s: BikeSpec): BikeBuilder {
 
   const maxCog = Math.max(...cogR);
   const cage = Math.min(0.09, 0.03 + maxCog * 0.55);
-  const up1: P2 = [rear[0] + 0.012, rear[1] - maxCog - 0.021];
-  const lo1: P2 = [up1[0] + cage * 0.38, up1[1] - cage * 0.92];
+  const up1: P2 = s.pulleys ? [rear[0] + s.pulleys[0][0], rear[1] + s.pulleys[0][1]] : [rear[0] + 0.012, rear[1] - maxCog - 0.021];
+  const lo1: P2 = s.pulleys ? [rear[0] + s.pulleys[1][0], rear[1] + s.pulleys[1][1]] : [up1[0] + cage * 0.38, up1[1] - cage * 0.92];
   const path = beltPath([
     { c: [0, s.bb], r: rBig, s: -1 }, ...(s.singleSpeed ? [] : [{ c: lo1, r: 0.0205, s: -1 as const }, { c: up1, r: 0.0205, s: 1 as const }]), { c: [rear[0], rear[1]], r: cogR[s.cogInUse]!, s: -1 },
   ]);
@@ -239,6 +263,7 @@ export function buildBike(s: BikeSpec): BikeBuilder {
 
   /* ---- Kokpit ---- */
   const stemBase = add(htTop, mul(up, s.stemHeight ?? 0.042));
+  if (s.stemHeight && s.stemHeight > 0.042 && s.stemHeight <= 0.065) b.add('headset', 'black', lathe([[0.0143, 0.0115], [0.0172, 0.0115], [0.0172, s.stemHeight - 0.019], [0.0143, s.stemHeight - 0.019]], htTop, up, 36));
   if ((s.stemHeight ?? 0) > 0.065) b.add('stem', 'alu', cyl(add(htTop, mul(up, 0.01)), stemBase, 0.0115, 0.0115, 24));
   const clamp = add(add(stemBase, mul(fwd, s.stem)), [0, s.bar === 'swept' ? 0.035 : 0, 0]);
   b.add('stem', 'black', lathe([[0.0145, -0.019], [0.0185, -0.019], [0.0195, -0.016], [0.0195, 0.016], [0.0185, 0.019], [0.0145, 0.019]], stemBase, up, 32),
@@ -275,6 +300,50 @@ export function buildBike(s: BikeSpec): BikeBuilder {
   for (const id of ['saddle', 'seatpost', 'seatpost_clamp']) b.pivot(id, seatAt(s.seatTube));
   b.anchors = { front, rear, BB, clamp, frontCal, rearCal, dtMid: lerp(dtTop, dtBot, 0.5), hoodR: ends.rearLever, hoodL: ends.frontLever };
   return b;
+}
+
+function tracedFrame(b: BikeBuilder, f: TracedFrame, rear: P, dz: number) {
+  for (const t of f.tubes) for (const sign of t.mirrored ? [1, -1] : [1]) {
+    const st = t.stations.map((q): Station => ({ p: [q.p[0], q.p[1], Math.abs(q.p[2]) * sign], rx: q.w / 2, ry: q.h / 2 }));
+    const a = st[0]!.p, z = st.at(-1)!.p;
+    const steep = Math.abs(z[1] - a[1]) > Math.abs(z[0] - a[0]) * 1.8;
+    b.add(t.part, 'paint', loft(st, { seg: 30, exp: 2.5, up: steep ? [1, 0, 0] : [0, 1, 0], samples: st.length * 8 }));
+  }
+  const stays = (['swingarm', 'chain_stays'] as const).find((p) => b.parts.has(p));
+  if (stays) for (const sign of [1, -1]) b.add(stays, 'paint', dropout(rear, dz * sign));
+  for (const [lo, hi] of f.cages) cage(b, lo, hi);
+  if (!f.suspension) return;
+  const { pivot, linkTop, linkBottom, shockFront } = f.suspension;
+  for (const z of [1, -1]) {
+    b.add('rocker_link', 'paint', plate(capsule(linkTop, linkBottom, 0.0165, 0.0155, 0.86), [0, 0, 0.033 * z], 0.009, { bevel: 0.0015, curveSegments: 14 }));
+    for (const [c, r, out] of [[linkTop, 0.0115, 0.039], [linkBottom, 0.0105, 0.039], [pivot, 0.0135, 0.043]] as const) {
+      const o: P = [c[0], c[1], out * z];
+      b.add('suspension_bearings', 'black', lathe([[0.0045, 0.001 * z], [r * 0.9, 0.001 * z], [r, -0.0008 * z], [r, -0.006 * z]], o, [0, 0, 1], 32));
+      b.add('suspension_bearings', 'dark_steel', lathe([[0, -0.001 * z], [0.0046, -0.001 * z], [0.0046, 0.001 * z]], o, [0, 0, 1], 20));
+    }
+  }
+  for (const c of [linkTop, linkBottom, pivot]) b.add('suspension_bearings', 'steel', cyl([c[0], c[1], -0.037], [c[0], c[1], 0.037], 0.006, 0.006, 18));
+  for (const c of [shockFront, linkBottom]) b.add('shock_mounts', 'steel', cyl([c[0], c[1], -0.027], [c[0], c[1], 0.027], 0.0048, 0.0048, 16));
+  for (const z of [1, -1]) b.add('shock_mounts', 'dark_steel', lathe([[0, 0.003 * z], [0.007, 0.003 * z], [0.008, 0.001 * z], [0.008, -0.004 * z]], [shockFront[0], shockFront[1], 0.026 * z], [0, 0, 1], 24));
+  shock(b, [shockFront[0], shockFront[1], 0], [linkBottom[0], linkBottom[1], 0], 'black');
+  b.pivot('rear_shock', [shockFront[0], shockFront[1], 0]);
+  b.pivot('rocker_link', [linkTop[0], linkTop[1], 0]);
+  for (const id of ['swingarm', 'suspension_bearings']) b.pivot(id, [pivot[0], pivot[1], 0]);
+  b.pivot('shock_mounts', [shockFront[0], shockFront[1], 0]);
+}
+
+/** Pusty koszyk: podstawa na rurze i dwa ramiona obejmujące miejsce na bidon. */
+function cage(b: BikeBuilder, lo: P2, hi: P2) {
+  const len = Math.hypot(hi[0] - lo[0], hi[1] - lo[1]);
+  const d: P = [(hi[0] - lo[0]) / len, (hi[1] - lo[1]) / len, 0];
+  // Koszyk otwiera się do środka ramy, czyli w stronę drugiej rury.
+  const n: P = lo[0] > 0.02 && d[0] > 0.2 ? [-d[1], d[0], 0] : [d[1], -d[0], 0];
+  const at = (h: number, out: number, z: number): P => [lo[0] + d[0] * h * len + n[0] * out, lo[1] + d[1] * h * len + n[1] * out, z];
+  b.add('bottle_cage', 'plastic', loft([{ p: at(0, 0.002, 0), rx: 0.011, ry: 0.003 }, { p: at(0.5, 0.004, 0), rx: 0.014, ry: 0.0035 }, { p: at(1, 0.002, 0), rx: 0.01, ry: 0.003 }], { seg: 14, exp: 4, up: n, samples: 12 }));
+  for (const z of [1, -1]) b.add('bottle_cage', 'plastic', loft([
+    { p: at(0.12, 0.004, 0.008 * z), rx: 0.003, ry: 0.011 }, { p: at(0.3, 0.02, 0.034 * z), rx: 0.0028, ry: 0.011 }, { p: at(0.58, 0.045, 0.0385 * z), rx: 0.0028, ry: 0.01 }, { p: at(0.72, 0.068, 0.026 * z), rx: 0.0028, ry: 0.0085 }, { p: at(0.62, 0.08, 0.006 * z), rx: 0.0028, ry: 0.0065 },
+  ], { seg: 14, exp: 3, up: d, samples: 30 }));
+  b.add('bottle_cage', 'plastic', loft([{ p: at(0.02, 0.002, 0), rx: 0.014, ry: 0.003 }, { p: at(0.0, 0.03, 0), rx: 0.011, ry: 0.003 }, { p: at(0.06, 0.05, 0), rx: 0.008, ry: 0.003 }], { seg: 14, exp: 4, up: d, samples: 12 }));
 }
 
 /** Zawieszenie z łącznikiem na rurze podsiodłowej i damperem opartym o rurę dolną. */
@@ -329,20 +398,24 @@ function fullSuspension(b: BikeBuilder, r: { BB: P; rear: P; seatAt: (d: number)
   pin('shock_mounts', 'steel', shockTop, 0.028, 0.0042);
   pin('shock_mounts', 'steel', shockBot, 0.0225, 0.0042);
 
-  const len = Math.hypot(shockBot[0] - shockTop[0], shockBot[1] - shockTop[1]);
-  const ax: P = [(shockBot[0] - shockTop[0]) / len, (shockBot[1] - shockTop[1]) / len, 0];
-  for (const p of [shockTop, shockBot]) b.add('rear_shock', 'black', lathe([[0.0062, -0.0125], [0.0115, -0.0125], [0.0115, 0.0125], [0.0062, 0.0125], [0.0062, -0.0125]], p, [0, 0, 1], 28));
-  b.add('rear_shock', 'black', lathe([[0, 0.009], [0.0125, 0.01], [0.0195, 0.016], [0.0222, 0.022], [0.0222, len * 0.56], [0.0208, len * 0.575], [0.0095, len * 0.58]], shockTop, ax, 40),
-    lathe([[0, len - 0.009], [0.012, len - 0.01], [0.0165, len - 0.018], [0.0165, len - 0.036], [0.013, len - 0.042], [0, len - 0.042]], shockTop, ax, 36));
-  b.add('rear_shock', 'gold', cyl(add(shockTop, mul(ax, len * 0.5)), add(shockTop, mul(ax, len - 0.04)), 0.0128, 0.0128, 28));
-  b.add('rear_shock', 'accent', lathe([[0.0223, len * 0.3], [0.0227, len * 0.3], [0.0227, len * 0.36], [0.0223, len * 0.36]], shockTop, ax, 40),
-    cyl(add(shockBot, add(mul(ax, -0.026), [0, 0, 0.0155])), add(shockBot, add(mul(ax, -0.026), [0, 0, 0.0215])), 0.0062, 0.0062, 18));
-  b.add('rear_shock', 'alu', cyl(add(shockTop, add(mul(ax, 0.034), [0.02 * -ax[1], 0.02 * ax[0], 0])), add(shockTop, add(mul(ax, 0.034), [0.031 * -ax[1], 0.031 * ax[0], 0])), 0.0042, 0.0042, 14));
+  shock(b, shockTop, shockBot, 'gold');
   b.pivot('rear_shock', shockTop);
   b.pivot('rocker_link', link);
   b.pivot('swingarm', main);
   b.pivot('suspension_bearings', main);
   b.pivot('shock_mounts', shockBot);
+}
+
+function shock(b: BikeBuilder, shockTop: P, shockBot: P, rod: 'gold' | 'black') {
+  const len = Math.hypot(shockBot[0] - shockTop[0], shockBot[1] - shockTop[1]);
+  const ax: P = [(shockBot[0] - shockTop[0]) / len, (shockBot[1] - shockTop[1]) / len, 0];
+  for (const p of [shockTop, shockBot]) b.add('rear_shock', 'black', lathe([[0.0062, -0.0125], [0.0115, -0.0125], [0.0115, 0.0125], [0.0062, 0.0125], [0.0062, -0.0125]], p, [0, 0, 1], 28));
+  b.add('rear_shock', 'black', lathe([[0, 0.009], [0.0125, 0.01], [0.0195, 0.016], [0.0222, 0.022], [0.0222, len * 0.56], [0.0208, len * 0.575], [0.0095, len * 0.58]], shockTop, ax, 40),
+    lathe([[0, len - 0.009], [0.012, len - 0.01], [0.0165, len - 0.018], [0.0165, len - 0.036], [0.013, len - 0.042], [0, len - 0.042]], shockTop, ax, 36));
+  b.add('rear_shock', rod, cyl(add(shockTop, mul(ax, len * 0.5)), add(shockTop, mul(ax, len - 0.04)), 0.0128, 0.0128, 28));
+  b.add('rear_shock', 'accent', lathe([[0.0223, len * 0.3], [0.0227, len * 0.3], [0.0227, len * 0.36], [0.0223, len * 0.36]], shockTop, ax, 40),
+    cyl(add(shockBot, add(mul(ax, -0.026), [0, 0, 0.0155])), add(shockBot, add(mul(ax, -0.026), [0, 0, 0.0215])), 0.0062, 0.0062, 18));
+  b.add('rear_shock', 'alu', cyl(add(shockTop, add(mul(ax, 0.034), [0.02 * -ax[1], 0.02 * ax[0], 0])), add(shockTop, add(mul(ax, 0.034), [0.031 * -ax[1], 0.031 * ax[0], 0])), 0.0042, 0.0042, 14));
 }
 
 function dropout(c: P, z: number): Piece {
@@ -359,10 +432,15 @@ function wheel(b: BikeBuilder, s: BikeSpec, side: 'front' | 'rear', c: P, half: 
   for (let i = 0; i <= 20; i++) { const a = rad(-138 + i * 13.8); prof.push([mid + Math.cos(a) * w * 1.02, Math.sin(a) * w]); }
   const inner = prof.slice().reverse().map(([r, z]): P2 => [r - (r - mid) * 0.16, z * 0.84]);
   b.add(id('tire'), 'rubber', lathe([...prof, ...inner, prof[0]!], c, [0, 0, 1], 96, 50));
-  if (s.sidewall) for (const z of [1, -1]) b.add(id('tire'), 'sidewall', lathe([-0.3, -0.05, 0.2, 0.42].map((q): P2 => [mid + Math.sin(q * 1.6) * w * 1.04, Math.cos(q * 1.6) * w * 1.035 * z]), c, [0, 0, 1], 96, 60));
+  // Przekrój zamknięty od spodu, żeby strona zewnętrzna była jednoznaczna także przy szerokim pasku.
+  if (s.sidewall && s.tread === 'knob') for (const z of [1, -1]) {
+    const band = (k: number) => [-0.62, -0.4, -0.2, -0.05, 0.1].map((q): P2 => [mid + Math.sin(q * 1.6) * w * k, Math.cos(q * 1.6) * w * k * z]);
+    const outer = band(1.035);
+    b.add(id('tire'), 'sidewall', lathe([...outer, ...band(0.9).reverse(), outer[0]!], c, [0, 0, 1], 96, 50));
+  } else if (s.sidewall) for (const z of [1, -1]) b.add(id('tire'), 'sidewall', lathe([-0.3, -0.05, 0.2, 0.42].map((q): P2 => [mid + Math.sin(q * 1.6) * w * 1.04, Math.cos(q * 1.6) * w * 1.035 * z]), c, [0, 0, 1], 96, 60));
   if (s.tread !== 'slick') {
-    const rows = s.tread === 'knob' ? [-52, -26, 0, 26, 52] : [-38, -19, 0, 19, 38];
-    const n = s.tread === 'knob' ? 62 : 92;
+    const rows = s.tread === 'knob' && s.sidewall ? [-60, -42, -21, 0, 21, 42, 60] : s.tread === 'knob' ? [-52, -26, 0, 26, 52] : [-38, -19, 0, 19, 38];
+    const n = s.tread === 'knob' ? (s.sidewall ? 84 : 62) : 92;
     const size: P = s.tread === 'knob' ? [0.0052, 0.011, 0.0092] : [0.0022, 0.0085, 0.0055];
     const knob = new THREE.BoxGeometry(...size).toNonIndexed();
     const all: number[] = [], norm: number[] = [];
@@ -550,9 +628,10 @@ function cockpit(b: BikeBuilder, s: BikeSpec, C: P): { frontLever: P; rearLever:
   }
 
   const swept = s.bar === 'swept';
+  const sweep = s.barSweep ?? 0.012;
   const c = swept
     ? curveOf([[0, 0, 0], [0.012, 0.002, half * 0.25], [0.02, 0.02, half * 0.5], [-0.015, 0.034, half * 0.8], [-0.1, 0.034, half * 0.94], [-0.19, 0.03, half]])
-    : s.bar === 'flat' ? curveOf([[0, 0, 0], [0, 0, half * 0.25], [-0.003, 0, half * 0.5], [-0.012, 0, half]])
+    : s.bar === 'flat' ? curveOf([[0, 0, 0], [0, 0, half * 0.25], [-0.25 * sweep, 0, half * 0.5], [-sweep, 0, half]])
     : curveOf([[0, 0, 0], [0, 0.002, half * 0.14], [0.004, 0.012, half * 0.32], [-0.002, 0.021, half * 0.48], [-0.022, 0.024, half * 0.78], [-0.042, 0.026, half]]);
   const gripLen = 0.132 / c.getLength();
   for (const m of [false, true]) {

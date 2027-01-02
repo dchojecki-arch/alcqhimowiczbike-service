@@ -33,9 +33,16 @@ controls.enableDamping = true; controls.minDistance = 0.5; controls.maxDistance 
 const VIEWS: Record<string, [number, number, number]> = { skos: [0.62, 0.3, -1], lewa: [0, 0.05, -1], prawa: [0, 0.05, 1], przod: [1, 0.12, -0.0001], tyl: [-1, 0.12, -0.0001] };
 function view(name: string) {
   const d = new THREE.Vector3(...(VIEWS[name] ?? VIEWS.skos!)).normalize();
-  const side = Math.abs(d.x) < 0.9;
-  const dist = Math.max(1.3, (side ? 2.05 : 0.9) / camera.aspect) / 2 / Math.tan((camera.fov * Math.PI) / 360) + (side ? 0 : 0.5);
-  controls.target.set(0.1, 0.52, 0); camera.position.copy(controls.target).addScaledVector(d, dist); controls.update();
+  // Najmniejsza odległość, z której mieści się cały rower.
+  const box = new THREE.Box3().setFromObject(bike), t = Math.tan((camera.fov * Math.PI) / 360) * 0.9;
+  box.getCenter(controls.target);
+  const right = new THREE.Vector3(0, 1, 0).cross(d).normalize(), up = d.clone().cross(right);
+  let dist = 0;
+  for (const p of hull) {
+    const q = p.clone().sub(controls.target);
+    dist = Math.max(dist, q.dot(d) + Math.max(Math.abs(q.dot(up)) / t, Math.abs(q.dot(right)) / t / camera.aspect));
+  }
+  camera.position.copy(controls.target).addScaledVector(d, dist); controls.update();
 }
 function resize() { const w = host.clientWidth, h = host.clientHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 
@@ -43,6 +50,10 @@ const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync
 const bike = gltf.scene;
 bike.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = o.receiveShadow = true; } });
 scene.add(bike);
+/** Co setny wierzchołek wystarcza, żeby znać obrys roweru. */
+const hull: THREE.Vector3[] = [];
+bike.updateMatrixWorld(true);
+bike.traverse((o) => { if (o instanceof THREE.Mesh) { const a = o.geometry.getAttribute('position'); for (let i = 0; i < a.count; i += 100) hull.push(new THREE.Vector3().fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld)); } });
 
 const partOf = (o: THREE.Object3D | null): string | null => { for (; o; o = o.parent) if (data.czesci[o.name]) return o.name; return null; };
 const glow = new THREE.Color('#e5372a');

@@ -12,7 +12,7 @@ export type PointName = (typeof POINTS)[number];
 export interface PhotoMarks { plik: string; punkty: Partial<Record<PointName, V2>>; opona_przod?: V2[]; opona_tyl?: V2[] }
 
 /** Wymiary szukane, z typowym rozrzutem. Rozrzut pilnuje, żeby punkt niewidoczny na zdjęciach nie uciekł w nierealną wartość. */
-const SHAPE = { bb: 0.02, cs: 0.02, reach: 0.05, stack: 0.06, ha: 2.5, sa: 2.5, ht: 0.05, rake: 0.01, seatTube: 0.08, topTubeDrop: 0.04, saddleHeight: 0.1, saddleShift: 0.025, saddleLength: 0.02, stem: 0.04, stemHeight: 0.04, barWidth: 0.08, steer: 15 } as const;
+const SHAPE = { bb: 0.02, cs: 0.02, reach: 0.05, stack: 0.06, ha: 2.5, sa: 2.5, ht: 0.05, rake: 0.01, seatTube: 0.08, topTubeDrop: 0.04, saddleHeight: 0.1, saddleShift: 0.025, saddleLength: 0.02, stem: 0.04, stemHeight: 0.04, barWidth: 0.08 } as const;
 export type ShapeKey = keyof typeof SHAPE;
 const KEYS = Object.keys(SHAPE) as ShapeKey[];
 export type Shape = Record<ShapeKey, number>;
@@ -20,10 +20,10 @@ export type Shape = Record<ShapeKey, number>;
 const rad = (d: number) => (d * Math.PI) / 180;
 const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
-const BAR_END: Record<BikeSpec['bar'], V3> = { riser: [-0.042, 0.026, 0], flat: [-0.012, 0, 0], swept: [-0.19, 0.065, 0], drop: [-0.04, -0.128, 0] };
+const BAR_END: Record<Exclude<BikeSpec['bar'], 'flat'>, V3> = { riser: [-0.042, 0.026, 0], swept: [-0.19, 0.065, 0], drop: [-0.04, -0.128, 0] };
 
-/** Te same wzory co w scripts/models/bike.ts, ograniczone do punktów widocznych na zdjęciach. */
-export function geometry(s: Shape, base: BikeSpec) {
+/** Te same wzory co w scripts/models/bike.ts, ograniczone do punktów widocznych na zdjęciach. Skręt kierownicy w stopniach. */
+export function geometry(s: Shape, base: BikeSpec, steer = 0) {
   const R = base.R;
   const up: V3 = [-Math.cos(rad(s.ha)), Math.sin(rad(s.ha)), 0];
   const fwd: V3 = [Math.sin(rad(s.ha)), Math.cos(rad(s.ha)), 0];
@@ -32,7 +32,7 @@ export function geometry(s: Shape, base: BikeSpec) {
   const L = (htTop[1] + Math.cos(rad(s.ha)) * s.rake - R) / Math.sin(rad(s.ha));
   const front = add(add(htTop, mul(up, -L)), mul(fwd, s.rake));
   const seat = (d: number): V3 => [-Math.cos(rad(s.sa)) * d, s.bb + Math.sin(rad(s.sa)) * d, 0];
-  const c = Math.cos(rad(s.steer)), n = Math.sin(rad(s.steer));
+  const c = Math.cos(rad(steer)), n = Math.sin(rad(steer));
   /** Obrót skręconego przodu wokół osi główki ramy. */
   const turn = (p: V3): V3 => {
     const v = add(p, mul(htTop, -1));
@@ -41,7 +41,7 @@ export function geometry(s: Shape, base: BikeSpec) {
     return add(htTop, add(add(mul(v, c), mul(x, n)), mul(up, d * (1 - c))));
   };
   const legZ = base.fork === 'suspension' ? 0.071 : 0.057;
-  const clamp = add(add(add(htTop, mul(up, s.stemHeight)), mul(fwd, s.stem)), BAR_END[base.bar]);
+  const clamp = add(add(add(htTop, mul(up, s.stemHeight)), mul(fwd, s.stem)), base.bar === 'flat' ? [-(base.barSweep ?? 0.012), 0, 0] : BAR_END[base.bar]);
   const saddle = add(seat(s.saddleHeight - 0.055), [0.012 + s.saddleShift, 0.048, 0]);
   const at = (p: V3, z: number): V3 => [p[0], p[1], z];
   const points: Record<PointName, V3> = {
@@ -58,6 +58,8 @@ export function geometry(s: Shape, base: BikeSpec) {
 
 /** Aparat: [obrót, pochylenie, przechył] w radianach i położenie środka roweru przed obiektywem. */
 export type Pose = [number, number, number, number, number, number];
+/** Typowy skręt kierownicy na zdjęciu, w stopniach. */
+const STEER = 15;
 export const PIVOT: V3 = [0.1, 0.5, 0];
 export function cameraMatrix(p: Pose) {
   const [a, b, r] = p;
@@ -74,6 +76,15 @@ export function projector(p: Pose, f: number, size: V2) {
     const d = Math.max(0.05, p[5] - (m[2][0] * q[0] + m[2][1] * q[1] + m[2][2] * q[2]));
     return [size[0] / 2 + (f * x) / d, size[1] / 2 - (f * y) / d, d];
   };
+}
+
+/** Punkt roweru w płaszczyźnie z = const, który widać w danym pikselu. Trzecia liczba to metry na piksel. */
+export function onPlane(p: Pose, f: number, size: V2, px: V2, z = 0): V3 {
+  const m = cameraMatrix(p);
+  const ray = [0, 1, 2].map((i) => (m[0][i]! * (px[0] - size[0] / 2)) / f - (m[1][i]! * (px[1] - size[1] / 2)) / f - m[2][i]!) as V3;
+  const eye = [0, 1, 2].map((i) => PIVOT[i]! - m[0][i]! * p[3] - m[1][i]! * p[4] + m[2][i]! * p[5]) as V3;
+  const t = (z - eye[2]) / ray[2];
+  return [eye[0] + ray[0] * t, eye[1] + ray[1] * t, t / f];
 }
 
 interface Residual { photo: string; name: string; e: number[] }
@@ -136,13 +147,17 @@ function minimise(fn: (x: number[]) => number[], x0: number[], step: number[], i
 /** Punkt wskazany źle ma ograniczony wpływ na wynik (funkcja Hubera). */
 const soft = (e: number[], k: number) => { const n = Math.hypot(...e); const w = n > k ? Math.sqrt(2 * k * n - k * k) / n : 1; return e.map((v) => v * w); };
 
-export function fit(photos: PhotoMarks[], base: BikeSpec, size: V2, focal0 = Math.max(...size) * 0.85) {
-  const start: Shape = { bb: base.bb, cs: base.cs, reach: base.reach, stack: base.stack, ha: base.ha, sa: base.sa, ht: base.ht, rake: base.rake, seatTube: base.seatTube, topTubeDrop: base.topTubeDrop, saddleHeight: base.saddleHeight, saddleShift: base.saddleShift ?? 0, saddleLength: base.saddleLength ?? 0.28, stem: base.stem, stemHeight: base.stemHeight ?? 0.042, barWidth: base.barWidth, steer: 0 };
+export function fit(photos: PhotoMarks[], base: BikeSpec, sizes: V2 | V2[], focal0?: number) {
+  const start: Shape = { bb: base.bb, cs: base.cs, reach: base.reach, stack: base.stack, ha: base.ha, sa: base.sa, ht: base.ht, rake: base.rake, seatTube: base.seatTube, topTubeDrop: base.topTubeDrop, saddleHeight: base.saddleHeight, saddleShift: base.saddleShift ?? 0, saddleLength: base.saddleLength ?? 0.28, stem: base.stem, stemHeight: base.stemHeight ?? 0.042, barWidth: base.barWidth };
   const g0 = geometry(start, base);
   /** Dokładność wskazania rośnie z rozdzielczością, a progi są dobrane dla zdjęcia o boku 1200 px. */
-  const zoom = Math.max(...size) / 1200;
+  const sizeOf = (i: number) => (Array.isArray(sizes[0]) ? sizes[i] : sizes) as V2;
+  const side = (i: number) => Math.max(...sizeOf(i));
+  const f0 = focal0 ?? side(0) * 0.85;
+  const zoom = side(0) / 1200;
   const poseStep = [1e-4, 1e-4, 1e-4, 1e-4, 1e-4, 1e-4];
-  const poses = photos.map((ph) => {
+  const poses = photos.map((ph, i) => {
+    const size = sizeOf(i), focal0 = (f0 * side(i)) / side(0);
     const n = Object.keys(ph.punkty).length;
     if (n < 5) throw new Error(`${ph.plik}: wskaż co najmniej 5 punktów, jest ${n}.`);
     let best: { x: number[]; c: number } | null = null;
@@ -150,20 +165,20 @@ export function fit(photos: PhotoMarks[], base: BikeSpec, size: V2, focal0 = Mat
       const r = minimise((x) => residuals(g0, ph, x as Pose, focal0, size, base).flatMap((q) => soft(q.e, 30 * zoom)), [(a * Math.PI) / 6, pitch, 0, 0, 0, 3], poseStep, 40);
       if (!best || r.c < best.c) best = r;
     }
-    return best!.x;
+    return [...best!.x, 0];
   });
   const nS = KEYS.length;
-  const unpack = (x: number[]) => ({ shape: Object.fromEntries(KEYS.map((k, i) => [k, start[k] + x[i]! * SHAPE[k]])) as Shape, focal: focal0 * Math.exp(x[nS]!), pose: (i: number) => x.slice(nS + 1 + i * 6, nS + 7 + i * 6) as Pose });
-  const all = (x: number[]) => { const u = unpack(x), g = geometry(u.shape, base); return photos.flatMap((ph, i) => residuals(g, ph, u.pose(i), u.focal, size, base)); };
+  const unpack = (x: number[]) => ({ shape: Object.fromEntries(KEYS.map((k, i) => [k, start[k] + x[i]! * SHAPE[k]])) as Shape, focal: f0 * Math.exp(x[nS]!), pose: (i: number) => x.slice(nS + 1 + i * 7, nS + 7 + i * 7) as Pose, steer: (i: number) => x[nS + 7 + i * 7]! * STEER });
+  const all = (x: number[]) => { const u = unpack(x); return photos.flatMap((ph, i) => residuals(geometry(u.shape, base, u.steer(i)), ph, u.pose(i), (u.focal * side(i)) / side(0), sizeOf(i), base)); };
   const sigma = 2 * zoom;
-  const objective = (x: number[]) => [...all(x).flatMap((q) => soft(q.e, 4 * zoom).map((v) => v / sigma)), ...x.slice(0, nS), x[nS]! / 0.25];
-  const res = minimise(objective, [...new Array<number>(nS + 1).fill(0), ...poses.flat()], [...new Array<number>(nS + 1).fill(1e-4), ...photos.flatMap(() => poseStep)], 200);
+  const objective = (x: number[]) => [...all(x).flatMap((q) => soft(q.e, 4 * zoom).map((v) => v / sigma)), ...x.slice(0, nS), x[nS]! / 0.25, ...photos.map((_, i) => x[nS + 7 + i * 7]!)];
+  const res = minimise(objective, [...new Array<number>(nS + 1).fill(0), ...poses.flat()], [...new Array<number>(nS + 1).fill(1e-4), ...photos.flatMap(() => [...poseStep, 1e-4])], 200);
   const u = unpack(res.x), r = all(res.x);
   const sd = (i: number) => Math.sqrt(Math.max(0, solve(res.H, res.x.map((_, j) => (i === j ? 1 : 0)))[i]!));
   const rms = (q: Residual[]) => Math.sqrt(q.reduce((s, v) => s + v.e.reduce((a, b) => a + b * b, 0), 0) / q.length);
   const g = geometry(u.shape, base);
   return {
-    shape: u.shape, deviation: Object.fromEntries(KEYS.map((k, i) => [k, sd(i) * SHAPE[k]])) as Shape, focal: u.focal, poses: photos.map((ph, i) => ({ plik: ph.plik, pose: u.pose(i).map((v, k) => (k < 3 ? Math.atan2(Math.sin(v), Math.cos(v)) : v)) as Pose })),
+    shape: u.shape, deviation: Object.fromEntries(KEYS.map((k, i) => [k, sd(i) * SHAPE[k]])) as Shape, focal: u.focal, poses: photos.map((ph, i) => ({ plik: ph.plik, size: sizeOf(i), focal: (u.focal * side(i)) / side(0), steer: u.steer(i), pose: u.pose(i).map((v, k) => (k < 3 ? Math.atan2(Math.sin(v), Math.cos(v)) : v)) as Pose })),
     wheelbase: g.front[0] - g.rear[0], rms: rms(r), perPhoto: photos.map((ph) => ({ plik: ph.plik, rms: rms(r.filter((q) => q.photo === ph.plik)) })),
     worst: r.map((q) => ({ photo: q.photo, name: q.name, px: Math.hypot(...q.e) })).sort((a, b) => b.px - a.px).slice(0, 8),
   };
