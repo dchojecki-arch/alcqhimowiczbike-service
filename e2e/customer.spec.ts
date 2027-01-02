@@ -80,15 +80,24 @@ test('klient odrzuca kosztorys, a serwisant może go poprawić i wysłać ponown
   await expect(card).toContainText('479,00');
 });
 
-test('paszport: podgląd, przeglądy i PDF do sprzedaży bez danych klienta', async ({ page }) => {
+test('paszport: klient zamawia za 89 zł, serwis potwierdza wpłatę, klient pobiera PDF', async ({ page }) => {
   await open(page, '?rola=klient#paszport', false);
   await expect(page.locator('.inspections').getByText('Przegląd zerowy')).toBeVisible();
   await expect(page.locator('.inspections')).toContainText('Zbliża się termin');
   await expect(page.locator('.page')).not.toContainText('BK-DEMO');
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Pobierz paszport PDF' }).click()]);
+  const card = page.getByRole('region', { name: 'Cyfrowy paszport roweru' }), pdfButton = card.getByRole('button', { name: 'Pobierz paszport PDF' });
+  await expect(pdfButton).toHaveCount(0);
+  await card.getByRole('button', { name: 'Zamów za 89 zł' }).click();
+  await expect(card).toContainText('Czeka na wpłatę 89 zł');
+  await as(page, 'Serwisant');
+  await card.getByRole('button', { name: 'Potwierdź wpłatę 89 zł' }).click();
+  await page.getByRole('button', { name: 'Tak, wpłata przyjęta' }).click();
+  await expect(card).toContainText('Opłacony');
+  await as(page, 'Klient');
+  const [file] = await Promise.all([page.waitForEvent('download'), pdfButton.click()]);
   expect(file.suggestedFilename()).toBe('paszport-roweru-trail-29.pdf');
   const pdf = await PDFDocument.load(await readFile((await file.path())!));
-  expect(pdf.getTitle()).toBe('Paszport roweru: Demo Trail 29');
+  expect(pdf.getTitle()).toBe('Cyfrowy paszport roweru: Demo Trail 29');
   expect(pdf.getPageCount()).toBeGreaterThan(1);
 });
 

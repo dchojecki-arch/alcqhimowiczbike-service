@@ -11,7 +11,7 @@ const Missing = ({ children }: { children: string }) => <span className="missing
 const BENEFITS = [
   ['Rower w 3D', 'Klikasz część i widzisz jej stan, historię i zdjęcia.'],
   ['Kosztorys do akceptacji', 'Naprawa rusza dopiero po Twojej zgodzie.'],
-  ['Paszport roweru', 'Historia i gwarancja w jednym dokumencie, także do sprzedaży.'],
+  ['Cyfrowy paszport roweru', 'Historia, kosztorysy i przeglądy w jednym PDF, także do sprzedaży. Usługa płatna.'],
   ['Karta lojalnościowa', 'Pieczątki za wizyty zbierają się same.'],
 ] as const;
 

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createAuth } from '../src/backend/auth';
 import { emptySnapshot } from '../src/backend/store';
 import { buildDemoSnapshot } from '../src/data/demo';
-import { entry, NOW, serviceOn, TECH } from '../src/test/fixtures';
+import { CLIENT, entry, NOW, serviceOn, TECH } from '../src/test/fixtures';
 import { fakeBase44, type FakeOptions } from './fake';
 import { Base44Store } from './store';
 
@@ -44,6 +44,16 @@ describe('baza Base44', () => {
     expect(tables.ServiceEntry!).toHaveLength(before + 1);
     for (const rows of Object.values(tables)) expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
     log.mockRestore();
+  });
+
+  it('cyfrowy paszport: zamówienie, wpłata i dokument na encjach Base44', async () => {
+    const { store, tables } = await demo();
+    const s = serviceOn(store), order = (user: typeof TECH, action: string) => s.changePassportOrder(user, { bicycleId: 'bic_mtb', action });
+    await order(CLIENT, 'REQUEST');
+    await expect(s.getPassportDocument(CLIENT, 'bic_mtb')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await order(TECH, 'PAY');
+    expect(tables.PassportOrder!.find((r) => r.key === 'bic_mtb')).toMatchObject({ status: 'PAID', price: 8900 });
+    expect((await s.getPassportDocument(CLIENT, 'bic_mtb')).bicycle.model).toBe('Trail 29');
   });
 
   it('porzucona blokada wygasa, a spóźniony zapis zostaje odrzucony', async () => {

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { useQuery } from '../../data/query';
+import { toServiceError, useQuery } from '../../data/query';
 import { BICYCLE_TYPE_LABELS, SERVICE_TYPE_LABELS } from '../../domain/entities';
 import { requireRegistryEntry } from '../../domain/registry';
-import { INSPECTION_STATES, inspectionState, type InspectionState, type WarrantyInspection } from '../../domain/shop';
-import { formatDate, formatKm, localToday } from '../../ui/format';
+import { INSPECTION_STATES, inspectionState, type InspectionState, type PassportView, type WarrantyInspection } from '../../domain/shop';
+import { formatDate, formatKm, formatMoney, localToday } from '../../ui/format';
 import { Icon } from '../../ui/Icon';
 import { EmptyNote, Field, Modal, QueryView, StatusBadge } from '../../ui/primitives';
 import { useApp, useSave } from '../context';
@@ -12,33 +12,69 @@ const partName = (id: string) => requireRegistryEntry(id).displayName;
 const TONE: Record<InspectionState, string> = { DONE: 'good', SOON: 'wait', OVERDUE: 'bad', PLANNED: 'muted' };
 
 export function PassportPage() {
-  const { repository, overview, version, saveFile, notify, demo } = useApp();
+  const { repository, overview, version } = useApp();
   const b = overview.bicycle;
   const passport = useQuery(`passport/${b.id}`, () => repository.getPassport(b.id), version);
-  const [busy, setBusy] = useState(false);
-  async function download() {
-    if (!passport.data) return;
-    setBusy(true);
-    try { const { buildPassportPdf } = await import('../../ui/pdf'); await saveFile(`paszport-roweru-${b.model.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`, await buildPassportPdf(passport.data, demo)); }
-    catch { notify('Nie udało się zapisać paszportu.', 'error'); }
-    setBusy(false);
-  }
   return (
     <div className="page"><div className="page-inner">
-      <header className="page-head"><div><h2>Paszport roweru</h2><p className="muted">Tożsamość, gwarancja i historia serwisowa w jednym dokumencie.</p></div></header>
+      <header className="page-head"><div><h2>Paszport roweru</h2><p className="muted">Tożsamość, gwarancja i historia serwisowa w jednym miejscu.</p></div></header>
       <QueryView query={passport} lines={8}>{(p) => (
         <div className="passport">
           <section className="passport-cover">
             <div><p>{BICYCLE_TYPE_LABELS[p.bicycle.type]}</p><h3>{p.bicycle.brand} {p.bicycle.model}</h3></div>
             <dl>{([['Rok', p.bicycle.year ? String(p.bicycle.year) : 'Brak danych'], ['Przebieg', formatKm(p.bicycle.mileage)], ['Numer seryjny', p.bicycle.serialNumber ?? 'Brak danych'], ['Numer ramy', p.bicycle.frameNumber ?? 'Brak danych'], ['Wpisy serwisowe', String(p.entries.length)]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           </section>
-          <section className="card glass"><h3>Sprzedajesz rower?</h3><p>Pobierz paszport w PDF i przekaż go kupującemu. Dokument nie zawiera Twoich danych, kosztów napraw ani numeru do logowania. Zanim go wyślesz, przejrzyj opisy w historii.</p><button type="button" className="button button-primary" disabled={busy} onClick={() => void download()}><Icon name="download" />{busy ? 'Tworzenie PDF' : 'Pobierz paszport PDF'}</button></section>
+          <PaidPassport passport={p} />
           <Warranties />
           <section className="card glass"><h3>Stan części</h3>{p.components.length ? <ul className="sub-parts plain">{p.components.map((c) => <li key={c.componentId}><span>{partName(c.componentId)}{(c.manufacturer || c.model) && <small>{[c.manufacturer, c.model].filter(Boolean).join(' ')}</small>}</span><StatusBadge status={c.status} /></li>)}</ul> : <p className="muted">Brak zapisanych danych.</p>}</section>
           <section className="card glass"><h3>Historia serwisowa</h3>{p.entries.length ? <ul className="recent">{p.entries.map((e, i) => <li key={i}><time dateTime={e.date}>{formatDate(e.date)}</time><span><strong>{partName(e.componentId)}</strong><br />{SERVICE_TYPE_LABELS[e.serviceType]}. {e.description} <small>{formatKm(e.mileage)}</small></span></li>)}</ul> : <p className="muted">Brak wpisów.</p>}</section>
         </div>
       )}</QueryView>
     </div></div>
+  );
+}
+
+/** Zamówienie i pobranie płatnego PDF. Dokument wydaje serwer, dopiero gdy serwis potwierdzi wpłatę. */
+function PaidPassport({ passport: p }: { passport: PassportView }) {
+  const { repository, overview, can, saveFile, notify, refresh, demo } = useApp();
+  const { busy, errors, save } = useSave();
+  const [making, setMaking] = useState(false);
+  const [asking, setAsking] = useState<'PAY' | 'CANCEL' | null>(null);
+  const { id: bicycleId, model } = overview.bicycle;
+  const manage = can('shop:manage'), paid = p.order?.status === 'PAID', waiting = p.order?.status === 'REQUESTED';
+  const price = formatMoney(p.price).replace(',00', '');
+  const act = (action: 'REQUEST' | 'PAY' | 'CANCEL', message: string) => save(() => repository.changePassportOrder({ bicycleId, action }), message).then((r) => { if (r) setAsking(null); });
+  async function download() {
+    setMaking(true);
+    try {
+      const [{ buildPassportPdf }, doc] = await Promise.all([import('../../ui/pdf'), repository.getPassportDocument(bicycleId)]);
+      await saveFile(`paszport-roweru-${model.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`, await buildPassportPdf(doc, demo));
+    } catch (e) { const x = toServiceError(e); notify(x.code === 'FORBIDDEN' ? x.message : 'Nie udało się zapisać paszportu.', 'error'); if (x.code === 'FORBIDDEN') refresh(); }
+    setMaking(false);
+  }
+  return (
+    <section className="card glass" aria-label="Cyfrowy paszport roweru">
+      <div className="card-head"><h3>Cyfrowy paszport roweru</h3>{paid ? <span className="tag" data-tone="good">Opłacony {formatDate(p.order!.paidAt!)}</span> : waiting ? <span className="tag" data-tone="wait">Czeka na wpłatę {price}</span> : <span className="tag">{price}</span>}</div>
+      <p>Dokument PDF z wyciągiem z historii serwisowej, zaakceptowanymi kosztorysami i przeglądami. Przyda się przy sprzedaży roweru.</p>
+      {paid ? <p className="hint">Dokument zawiera ceny z kosztorysów, ale nie ma w nim danych właściciela ani numeru do logowania. Zanim go wyślesz, przejrzyj opisy. Po kolejnym serwisie możesz pobrać nową wersję bez dopłaty.</p>
+        : manage ? <p className="hint">{waiting ? 'Klient zamówił paszport. Po przyjęciu pieniędzy potwierdź wpłatę, a klient od razu pobierze dokument.' : 'Możesz sprzedać paszport także bez zamówienia w aplikacji. Po przyjęciu pieniędzy potwierdź wpłatę.'}</p>
+        : <p className="hint">{waiting ? 'Zapłać w serwisie. Gdy potwierdzimy wpłatę, dostaniesz powiadomienie i pobierzesz tu dokument.' : 'Zapłacisz w serwisie, a do tego czasu możesz wycofać zamówienie. Płacisz raz za rower i pobierasz dokument, ile razy chcesz.'}</p>}
+      {errors.form && !asking && <p className="field-error" role="alert">{errors.form}</p>}
+      <div className="row wrap">
+        {paid && <button type="button" className="button button-primary" disabled={making} onClick={() => void download()}><Icon name="download" />{making ? 'Tworzenie PDF' : 'Pobierz paszport PDF'}</button>}
+        {!paid && manage && <button type="button" className="button button-primary" onClick={() => setAsking('PAY')}>Potwierdź wpłatę {price}</button>}
+        {!p.order && can('passport:order') && <button type="button" className="button button-primary" disabled={busy} onClick={() => void act('REQUEST', 'Paszport zamówiony. Zapłać w serwisie.')}>Zamów za {price}</button>}
+        {(waiting || (paid && manage)) && <button type="button" className="button" onClick={() => setAsking('CANCEL')}>{paid ? 'Cofnij wpłatę' : manage ? 'Anuluj zamówienie' : 'Wycofaj zamówienie'}</button>}
+      </div>
+      {asking && <Modal label={asking === 'PAY' ? 'Potwierdzenie wpłaty' : 'Anulowanie paszportu'} className="dialog" onClose={() => setAsking(null)}>
+        <div className="form dialog-body">
+          <h2>{asking === 'PAY' ? `Wpłata ${price} przyjęta?` : paid ? 'Cofnąć potwierdzenie wpłaty?' : 'Anulować zamówienie?'}</h2>
+          <p>{asking === 'PAY' ? `${overview.customerName}, ${overview.bicycle.brand} ${model}. Klient dostanie powiadomienie i od razu pobierze dokument.` : paid ? 'Klient straci dostęp do pobierania dokumentu i dostanie powiadomienie. Zwrot pieniędzy rozliczasz poza aplikacją.' : 'Paszport będzie można zamówić ponownie.'}</p>
+          {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
+          <div className="row wrap"><button type="button" className="button button-primary" disabled={busy} onClick={() => void (asking === 'PAY' ? act('PAY', 'Wpłata potwierdzona. Klient może pobrać paszport.') : act('CANCEL', paid ? 'Wpłata cofnięta.' : 'Zamówienie anulowane.'))}>{asking === 'PAY' ? 'Tak, wpłata przyjęta' : paid ? 'Tak, cofnij wpłatę' : 'Tak, anuluj'}</button><button type="button" className="button" onClick={() => setAsking(null)}>Wróć</button></div>
+        </div>
+      </Modal>}
+    </section>
   );
 }
 

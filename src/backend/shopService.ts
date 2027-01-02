@@ -1,12 +1,12 @@
 import type { Bicycle, BicycleComponent, User } from '../domain/entities';
 import { COMPONENT_REGISTRY, isAssembly, isStandardPart, getRegistryEntry, requireRegistryEntry, TYPICAL_PARTS } from '../domain/registry';
 import {
-  addWarrantyInput, completeInspectionInput, createBicycleInput, decideEstimateInput, earnsStamp, estimateRefInput, estimateTotal, inspectionState, loyaltyInput, messageInput,
+  addWarrantyInput, completeInspectionInput, createBicycleInput, decideEstimateInput, earnsStamp, estimateRefInput, estimateTotal, inspectionState, loyaltyInput, messageInput, passportOrderInput,
   saveComponentInput, saveCustomerInput, saveEstimateInput, shopSettingsSchema, updateBicycleInput,
-  staffInput, type Staff, type StaffAccess, type Access, type Channels, type CustomerBike, type CustomerDetails, type CustomerRow, type DeliveryView, type Estimate, type LoyaltyCard, type Notification, type Passport, type ShopInfo, type ShopSettings, type WarrantyInspection, type WarrantyView,
+  staffInput, type Staff, type StaffAccess, type Access, type Channels, type CustomerBike, type CustomerDetails, type CustomerRow, type DeliveryView, type Estimate, type LoyaltyCard, type Notification, type Passport, type PassportDocument, type PassportOrder, type PassportView, type ShopInfo, type ShopSettings, type WarrantyInspection, type WarrantyView,
 } from '../domain/shop';
 import { needsAction } from '../domain/status';
-import { isUpcoming } from '../domain/workshop';
+import { isUpcoming, shopDay } from '../domain/workshop';
 import { revokeSessions } from './auth';
 import { ServiceError } from './errors';
 import { insertDraft } from './estimates';
@@ -68,6 +68,24 @@ export function createShopService({ store, now, newId, guards, passwordIteration
     const old = new Set(history.map((h) => h.supersedesId));
     return { components: components.filter((c) => getRegistryEntry(c.componentRegistryId)), entries: history.filter((h) => !old.has(h.id)).sort((a, b) => b.serviceDate.localeCompare(a.serviceDate)), recommendations };
   }
+
+  /** Wyłącznie dane, które wolno pokazać kupującemu. PDF nie ma dostępu do niczego więcej. */
+  async function passportFor(bike: Bicycle, clean: (t: string) => string): Promise<Passport> {
+    const [book, cover, { info }] = await Promise.all([passportSource(bike.id), warranties(bike.id), settings()]);
+    const { id: _i, customerId: _c, number: _n, model3DId: _m, ...bicycle } = bike;
+    return {
+      bicycle,
+      components: book.components.filter((c) => c.status !== 'UNKNOWN' || c.manufacturer || c.model).map((c) => ({ componentId: c.componentRegistryId, status: c.status, manufacturer: c.manufacturer, model: c.model, installationDate: c.installationDate })),
+      entries: book.entries.map((e) => ({ date: e.serviceDate, componentId: e.componentId, serviceType: e.serviceType, description: clean(e.description), mileage: e.mileage, statusAfter: e.statusAfter, replacedParts: e.replacedParts })),
+      recommendations: book.recommendations.map((r) => ({ componentId: r.componentId, recommendation: clean(r.recommendation), dueDate: r.dueDate })),
+      warranties: cover.map((w) => ({
+        title: clean(w.title), provider: w.provider, startsAt: w.startsAt, endsAt: w.endsAt, terms: w.terms && clean(w.terms),
+        inspections: w.inspections.map((i) => ({ name: clean(i.name), dueDate: i.dueDate, dueMileage: i.dueMileage, doneAt: i.doneAt, doneMileage: i.doneMileage, note: i.note && clean(i.note) })),
+      })),
+      shopName: info.name, generatedAt: now().toISOString(),
+    };
+  }
+  const cleaner = async (bike: Bicycle) => { const name = (await store.get('customers', bike.customerId))?.name ?? ''; return (t: string) => scrubPersonal(t, name); };
 
   /** Przypomnienie o przeglądzie powstaje przy odczycie. Stały identyfikator nie dopuszcza duplikatu. */
   async function remindInspections(customerId: string) {
@@ -304,23 +322,50 @@ export function createShopService({ store, now, newId, guards, passwordIteration
 
     /* ---- Paszport ---- */
 
-    /** Zwraca wyłącznie dane, które wolno pokazać kupującemu. PDF nie ma dostępu do niczego więcej. */
-    async getPassport(user: User, bicycleId: string): Promise<Passport> {
+    /** Podgląd w aplikacji jest bezpłatny i nie zawiera kosztorysów. */
+    async getPassport(user: User, bicycleId: string): Promise<PassportView> {
       const bike = await bicycleFor(user, bicycleId);
-      const [book, cover, info, customer] = await Promise.all([passportSource(bicycleId), warranties(bicycleId), this.getPublicInfo(), store.get('customers', bike.customerId)]);
-      const clean = (t: string) => scrubPersonal(t, customer?.name ?? '');
-      const { id: _i, customerId: _c, number: _n, model3DId: _m, ...bicycle } = bike;
-      return {
-        bicycle,
-        components: book.components.filter((c) => c.status !== 'UNKNOWN' || c.manufacturer || c.model).map((c) => ({ componentId: c.componentRegistryId, status: c.status, manufacturer: c.manufacturer, model: c.model, installationDate: c.installationDate })),
-        entries: book.entries.map((e) => ({ date: e.serviceDate, componentId: e.componentId, serviceType: e.serviceType, description: clean(e.description), mileage: e.mileage, statusAfter: e.statusAfter, replacedParts: e.replacedParts })),
-        recommendations: book.recommendations.map((r) => ({ componentId: r.componentId, recommendation: clean(r.recommendation), dueDate: r.dueDate })),
-        warranties: cover.map((w) => ({
-          title: clean(w.title), provider: w.provider, startsAt: w.startsAt, endsAt: w.endsAt, terms: w.terms && clean(w.terms),
-          inspections: w.inspections.map((i) => ({ name: clean(i.name), dueDate: i.dueDate, dueMileage: i.dueMileage, doneAt: i.doneAt, doneMileage: i.doneMileage, note: i.note && clean(i.note) })),
-        })),
-        shopName: info.name, generatedAt: now().toISOString(),
-      };
+      const [passport, { passportPrice }, row] = await Promise.all([cleaner(bike).then((clean) => passportFor(bike, clean)), settings(), store.get('passports', bicycleId)]);
+      const order = row && row.status !== 'CANCELLED' ? row : null;
+      return { ...passport, price: order?.price ?? passportPrice, order };
+    },
+    /** Treść płatnego PDF. Blokada jest tutaj, a nie tylko na ekranie. */
+    async getPassportDocument(user: User, bicycleId: string): Promise<PassportDocument> {
+      const bike = await bicycleFor(user, bicycleId);
+      if ((await store.get('passports', bicycleId))?.status !== 'PAID') throw new ServiceError('FORBIDDEN', 'Cyfrowy paszport tego roweru nie jest jeszcze opłacony.');
+      const clean = await cleaner(bike);
+      const [passport, rows] = await Promise.all([passportFor(bike, clean), store.find('estimates', { bicycleId })]);
+      const ordered = rows.filter((e) => e.status === 'ACCEPTED' || e.status === 'COMPLETED').sort((a, b) => b.decidedAt!.localeCompare(a.decidedAt!));
+      return { ...passport, estimates: ordered.map((e) => ({
+        number: e.number, diagnosis: clean(e.diagnosis), acceptedOn: shopDay(new Date(e.decidedAt!)), completedAt: e.completedAt,
+        items: e.items.map((i) => ({ ...i, name: clean(i.name), reason: clean(i.reason) })),
+      })) };
+    },
+    async changePassportOrder(user: User, raw: unknown): Promise<PassportOrder> {
+      const { bicycleId, action } = parse(passportOrderInput, raw);
+      const client = user.role === 'client';
+      requirePermission(user, client || action === 'REQUEST' ? 'passport:order' : 'shop:manage');
+      if (action === 'PAY') requirePermission(user, 'shop:manage');
+      return store.transaction(async (tx) => {
+        const bike = await bicycleFor(user, bicycleId, tx);
+        const [row, { passportPrice }] = await Promise.all([tx.get('passports', bicycleId), settings(tx)]);
+        const at = now().toISOString(), stale = () => new ServiceError('CONFLICT', 'Stan zamówienia się zmienił. Odśwież widok.');
+        const waiting = row?.status === 'REQUESTED', paid = row?.status === 'PAID';
+        if (action === 'CANCEL' ? !(waiting || (paid && !client)) : paid || (action === 'REQUEST' && waiting)) throw stale();
+        // Klient płaci tyle, ile widział przy zamówieniu, nawet gdy cena zmieniła się później.
+        const price = action === 'CANCEL' || waiting ? row!.price : passportPrice;
+        const facts: Omit<PassportOrder, 'id' | 'bicycleId'> = action === 'REQUEST' ? { status: 'REQUESTED', price, requestedAt: at, paidAt: null }
+          : action === 'PAY' ? { status: 'PAID', price, requestedAt: waiting ? row!.requestedAt : null, paidAt: at }
+          : { status: 'CANCELLED', price, requestedAt: row!.requestedAt, paidAt: null };
+        if (row) await tx.update('passports', row.id, facts); else await tx.insert('passports', { id: bicycleId, bicycleId, ...facts });
+        const about = `${label(bike)}, ${zloty(price)}.`, notice = { bicycleId, view: 'passport' as const };
+        if (action === 'REQUEST') await notify(tx, { ...notice, customerId: null, title: 'Zamówienie cyfrowego paszportu', body: `${about} Po przyjęciu wpłaty potwierdź ją w paszporcie roweru.` });
+        else if (action === 'PAY') await notify(tx, { ...notice, customerId: bike.customerId, title: 'Cyfrowy paszport jest gotowy', body: `${label(bike)}. Wpłata ${zloty(price)} potwierdzona. Dokument PDF pobierzesz w zakładce Paszport.` }, { outside: true });
+        else if (client) await notify(tx, { ...notice, customerId: null, title: 'Klient wycofał zamówienie paszportu', body: about });
+        else await notify(tx, { ...notice, customerId: bike.customerId, title: paid ? 'Serwis cofnął potwierdzenie wpłaty' : 'Serwis anulował zamówienie paszportu', body: `Cyfrowy paszport, ${about} W razie pytań skontaktuj się z serwisem.` });
+        await audit(tx, user, `passport.${action.toLowerCase()}`, 'passports', bicycleId, `${row?.status ?? 'BRAK'} -> ${facts.status}, ${zloty(price)}`);
+        return { id: bicycleId, bicycleId, ...facts };
+      });
     },
 
     /* ---- Części, rowery i dostęp ---- */
