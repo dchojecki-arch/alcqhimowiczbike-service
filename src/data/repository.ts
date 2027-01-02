@@ -5,7 +5,7 @@ import type {
 
 import type {
   Access, AddWarrantyInput, ChangePasswordInput, Channels, DeliveryView, CompleteInspectionInput, CreateBicycleInput, CustomerDetails, CustomerRow, DecideEstimateInput, Estimate, LoyaltyCard, LoyaltyInput, MessageInput, Notification,
-  Passport, SaveComponentInput, SaveCustomerInput, SaveEstimateInput, ShopInfo, ShopSettings, Staff, StaffAccess, StaffInput, UpdateBicycleInput, WarrantyInspection, WarrantyView,
+  PassportDocument, PassportOrder, PassportOrderInput, PassportView, SaveComponentInput, SaveCustomerInput, SaveEstimateInput, ShopInfo, ShopSettings, Staff, StaffAccess, StaffInput, UpdateBicycleInput, WarrantyInspection, WarrantyView,
 } from '../domain/shop';
 import type { Stats } from '../domain/stats';
 import type {
@@ -51,7 +51,10 @@ export interface BikeRepository {
   withdrawEstimate(id: string): Promise<Estimate>;
   decideEstimate(input: DecideEstimateInput): Promise<Estimate>;
   completeEstimate(id: string): Promise<Estimate>;
-  getPassport(bicycleId: string): Promise<Passport>;
+  getPassport(bicycleId: string): Promise<PassportView>;
+  /** Treść płatnego PDF. Serwer wydaje ją dopiero po potwierdzeniu wpłaty. */
+  getPassportDocument(bicycleId: string): Promise<PassportDocument>;
+  changePassportOrder(input: PassportOrderInput): Promise<PassportOrder>;
   getWarranties(bicycleId: string): Promise<WarrantyView[]>;
   addWarranty(input: AddWarrantyInput): Promise<WarrantyView>;
   completeInspection(input: CompleteInspectionInput): Promise<WarrantyInspection>;

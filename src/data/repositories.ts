@@ -35,6 +35,8 @@ function fromCall(call: Call): BikeRepository {
     decideEstimate: (i) => call('decideEstimate', {}, i),
     completeEstimate: (id) => call('completeEstimate', {}, { id }),
     getPassport: (bicycleId) => call('getPassport', { bicycleId }),
+    getPassportDocument: (bicycleId) => call('getPassportDocument', { bicycleId }),
+    changePassportOrder: (i) => call('changePassportOrder', {}, i),
     getWarranties: (bicycleId) => call('getWarranties', { bicycleId }),
     addWarranty: (i) => call('addWarranty', {}, i),
     completeInspection: (i) => call('completeInspection', {}, i),

@@ -8,7 +8,7 @@ Aplikacja serwisu rowerowego. Klient loguje się numerem klienta i hasłem, a po
 | Rower | model 3D, historia części, zgłoszenie problemu | wpisy, korekty, edycja i dodawanie części |
 | Kalendarz | prosi o termin, odwołuje, widzi stan naprawy | plan tygodnia i miesiąca, nadchodzące serwisy, szybki zapis osoby bez konta, kroki z cennika i kosztorys wizyty, przyjęcie roweru, karty serwisowe z listą zadań |
 | Kosztorysy | akceptuje lub odrzuca | diagnoza, lista pozycji, wysyłka, zakończenie |
-| Paszport | gwarancja, przeglądy, PDF do sprzedaży | dodaje gwarancję i zapisuje przeglądy |
+| Paszport | gwarancja, przeglądy, płatny PDF z wyciągiem i kosztorysami (89 zł za rower) | dodaje gwarancję, zapisuje przeglądy, potwierdza wpłatę za paszport |
 | Pieczątki | karta lojalnościowa i nagrody | poprawia stan, wydaje nagrodę |
 | Klienci, Serwis | brak dostępu | dane klientów i rowerów, hasła, wiadomości, ustawienia i zasady zapisów |
 | Pulpit | brak dostępu, aplikacja liczy tylko wejścia | konta, rowery, zapisy, wykonane serwisy, kwoty i wejścia klientów w miesiącu, w roku i od początku |

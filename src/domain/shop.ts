@@ -150,6 +150,24 @@ export const passportSchema = z.object({
 });
 export type Passport = z.infer<typeof passportSchema>;
 
+/** Płatny dokument PDF: paszport i kosztorysy zlecone przez klienta, z cenami. */
+export const passportDocumentSchema = passportSchema.extend({
+  estimates: z.array(estimateSchema.pick({ number: true, diagnosis: true, items: true, completedAt: true }).extend({ acceptedOn: isoDate })),
+});
+export type PassportDocument = z.infer<typeof passportDocumentSchema>;
+
+/** Jeden rower ma najwyżej jedno zamówienie, dlatego `id` to identyfikator roweru. Po opłaceniu dokument można pobierać bez limitu. */
+export const passportOrderSchema = z.object({
+  id, bicycleId: id, status: z.enum(['REQUESTED', 'PAID', 'CANCELLED']), /** Cena w groszach z chwili zamówienia. */ price: money,
+  requestedAt: timestamp.nullable(), paidAt: timestamp.nullable(),
+});
+export type PassportOrder = z.infer<typeof passportOrderSchema>;
+export const passportViewSchema = passportSchema.extend({ /** Kwota do zapłaty za dokument. */ price: money, order: passportOrderSchema.nullable() });
+export type PassportView = z.infer<typeof passportViewSchema>;
+/** Klient zamawia i wycofuje. Wpłatę potwierdza tylko serwis. */
+export const passportOrderInput = z.object({ bicycleId: id, action: z.enum(['REQUEST', 'PAY', 'CANCEL']) });
+export type PassportOrderInput = z.infer<typeof passportOrderInput>;
+
 /* ---- Części, rowery i dostęp ---- */
 
 export const saveComponentInput = z.object({
@@ -241,7 +259,12 @@ const PRICES: readonly (readonly [string, number, number?])[] = [
   ['Roboczogodzina', 150],
   ['Woskowanie łańcucha na gorąco', 100],
 ];
-export const shopSettingsSchema = z.object({ info: shopInfoSchema, prices: priceListSchema, loyalty: loyaltyRulesSchema, booking: bookingRulesSchema });
+/** Cena cyfrowego paszportu roweru podana przez właściciela: 89 zł. */
+const PASSPORT_PRICE = 8900;
+export const shopSettingsSchema = z.object({
+  info: shopInfoSchema, prices: priceListSchema, loyalty: loyaltyRulesSchema, booking: bookingRulesSchema,
+  passportPrice: money.min(100, 'Podaj co najmniej 1 zł').default(PASSPORT_PRICE),
+});
 export type ShopSettings = z.infer<typeof shopSettingsSchema>;
 /** Ustawienia początkowe. Marki i systemy podał właściciel, a kontakt i pakiety pochodzą ze strony alchimowiczbike.pl/serwis. Zmienia je panel „Serwis”. */
 export const DEFAULT_SETTINGS: ShopSettings = {
@@ -265,6 +288,7 @@ export const DEFAULT_SETTINGS: ShopSettings = {
   // Zasady podane przez właściciela: robocizna powyżej 250 zł albo części powyżej 500 zł, a za 8 pieczątek rabat 200 zł.
   loyalty: { enabled: true, stampsRequired: 8, reward: 'Rabat 200 zł', labourOver: 25000, partsOver: 50000 },
   booking: DEFAULT_BOOKING,
+  passportPrice: PASSPORT_PRICE,
 };
 
 /** Wszystko, co można wybrać jako usługę: najpierw pakiety, potem cennik. */

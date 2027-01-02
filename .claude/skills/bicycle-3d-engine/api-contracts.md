@@ -43,5 +43,5 @@ Kwoty są w groszach, daty usług w formacie `RRRR-MM-DD` bez strefy czasowej. N
 - **Zapisy:** klient wysyła prośbę w godzinach i limicie z ustawień, najwyżej jedną na rower. Serwisant zapisuje od razu, także poza limitem. „Dziś” i godziny liczy `shopDay` i `shopHour` w czasie polskim, a nie UTC.
 - **Karta serwisowa:** rower ma najwyżej jedną otwartą. Przyjęcie otwiera zlecenie, wydanie je zamyka. Klient dostaje stan przez `listRepairs`, bez notatek i zadań. Nie dodawaj ich tam.
 - **Edycja roweru:** rodzaj można zmienić tylko bez historii, a przebieg nie może być niższy niż w historii.
-- **Paszport:** nie zawiera danych klienta, cen ani numeru do logowania. Nie dodawaj ich.
+- **Paszport:** nie zawiera danych klienta ani numeru do logowania. Nie dodawaj ich. Podgląd (`getPassport`) jest bezpłatny i bez cen. Treść PDF z kosztorysami (`getPassportDocument`) serwer wydaje tylko po statusie `PAID`, który ustawia serwis.
 - **Powiadomienia:** `notify` zapisuje wiadomość w aplikacji. SMS i e-mail trafiają do kolejki tylko w kanale z dostawcą, a wysyła je `server/deliveries.ts` po transakcji. Nie pokazuj wiadomości jako wysłanej, zanim przyjmie ją dostawca.

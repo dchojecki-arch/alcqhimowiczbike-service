@@ -214,6 +214,8 @@ async function addCustomerService(s: Service, at: (iso: string) => void) {
   await s.decideEstimate(client, { id: lamp.id, revision: sentLamp.revision, accept: true, note: '' });
   at('2026-09-02T16:00:00Z');
   await s.completeEstimate(tech, { id: lamp.id });
+  // Ten rower pokazuje w demo opłacony paszport, pozostałe ofertę.
+  await s.changePassportOrder(tech, { bicycleId: 'bic_city', action: 'PAY' });
 
   at('2026-11-06T09:00:00Z');
   const eb = await s.saveEstimate(tech, { id: null, bicycleId: 'bic_ebike', diagnosis: 'Łańcuch wydłużony o 0,75%, kaseta jeszcze w normie.', validUntil: null, items: [line('PART', 'chain', 'Łańcuch do e-bike', 18900, 'Przekroczona granica zużycia.'), line('LABOUR', 'chain', 'Wymiana łańcucha i regulacja', 6000)] });

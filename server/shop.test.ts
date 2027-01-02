@@ -168,6 +168,44 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
     await expect(s.getPassport(PIOTR, 'bic_mtb')).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
+  it('cyfrowy paszport: dokument z kosztorysami dopiero po wpłacie potwierdzonej przez serwis', async () => {
+    const order = (action: string, user = CLIENT, bicycleId = 'bic_mtb') => s.changePassportOrder(user, { bicycleId, action });
+    const doc = (user = CLIENT) => s.getPassportDocument(user, 'bic_mtb');
+    expect(await s.getPassport(CLIENT, 'bic_mtb')).toMatchObject({ price: 8900, order: null });
+    for (const u of [CLIENT, TECH]) await expect(doc(u)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(order('REQUEST', PIOTR)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(order('CANCEL')).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    await order('REQUEST');
+    expect((await s.listNotifications(TECH)).find((n) => n.title === 'Zamówienie cyfrowego paszportu')).toMatchObject({ bicycleId: 'bic_mtb', view: 'passport' });
+    await expect(order('REQUEST')).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(order('PAY')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(doc()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await order('CANCEL');
+    expect((await s.getPassport(CLIENT, 'bic_mtb')).order).toBeNull();
+
+    // Zamówienie zachowuje cenę, którą widział klient.
+    await order('REQUEST');
+    await s.saveSettings(TECH, { ...(await s.getSettings(TECH)), passportPrice: 12000 });
+    expect(await order('PAY', TECH)).toMatchObject({ status: 'PAID', price: 8900 });
+    await expect(order('PAY', TECH)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(order('CANCEL')).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect((await s.listNotifications(CLIENT)).some((n) => n.title === 'Cyfrowy paszport jest gotowy')).toBe(true);
+
+    // W dokumencie są tylko kosztorysy zaakceptowane, bez danych klienta i serwisanta.
+    expect((await doc()).estimates).toEqual([]);
+    const sent = await s.sendEstimate(TECH, { id: (await s.saveEstimate(TECH, { ...draft, diagnosis: 'Anna Nowak, 601 234 567: klocki starte.' })).id });
+    await s.decideEstimate(CLIENT, { id: sent.id, revision: sent.revision, accept: true, note: 'Tajna uwaga' });
+    const full = await doc();
+    expect(full.estimates.map((e) => [e.number, estimateTotal(e), e.acceptedOn, e.completedAt])).toEqual([[sent.number, 38100, '2026-12-20', null]]);
+    for (const secret of ['Nowak', '601 234', 'Tajna', 'Zieliński', 'BK-DEMO', 'KL-1', 'cus_anna']) expect(JSON.stringify(full), secret).not.toContain(secret);
+
+    await order('CANCEL', TECH);
+    await expect(doc()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect((await s.getPassport(CLIENT, 'bic_mtb')).price).toBe(12000);
+    expect(await order('PAY', TECH)).toMatchObject({ price: 12000, requestedAt: null });
+  });
+
   it('przegląd gwarancyjny: przypomnienie raz, zapis i przebieg', async () => {
     const reminders = async () => (await s.listNotifications(CLIENT)).filter((n) => n.title === 'Zbliża się przegląd gwarancyjny');
     expect(await reminders()).toHaveLength(1);
@@ -232,6 +270,6 @@ describe('reguły pomocnicze', () => {
     await expect(db.query("update bike_service.estimates set status = 'DRAFT' where status = 'COMPLETED'")).rejects.toThrow(/nie wraca/);
     await expect(db.query('update bike_service.loyalty_events set points = 5')).rejects.toThrow(/tylko nowe wiersze/);
     await db.exec('create role anon; grant usage on schema bike_service to anon; grant select on all tables in schema bike_service to anon; set role anon;');
-    for (const t of ['credentials', 'sessions', 'estimates', 'notifications', 'deliveries']) expect((await db.query(`select * from bike_service.${t}`)).rows).toHaveLength(0);
+    for (const t of ['credentials', 'sessions', 'estimates', 'notifications', 'deliveries', 'passports']) expect((await db.query(`select * from bike_service.${t}`)).rows).toHaveLength(0);
   });
 });

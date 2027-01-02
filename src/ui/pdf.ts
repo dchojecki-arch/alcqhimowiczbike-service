@@ -4,7 +4,7 @@ import regularUrl from '../assets/InstrumentSans_400Regular.ttf?url';
 import boldUrl from '../assets/InstrumentSans_600SemiBold.ttf?url';
 import { BRAND } from '../domain/brand';
 import { BICYCLE_TYPE_LABELS, SERVICE_TYPE_LABELS, type BicycleOverview, type HistoryItem, type ServiceBook } from '../domain/entities';
-import type { EstimateItem, Passport, ShopInfo } from '../domain/shop';
+import { estimateTotal, type EstimateItem, type PassportDocument, type ShopInfo } from '../domain/shop';
 import type { AppointmentView } from '../domain/workshop';
 import { requireRegistryEntry } from '../domain/registry';
 import { LOGO_NAME, LOGO_PATHS, LOGO_SIZE } from './logoPaths';
@@ -148,14 +148,14 @@ export async function buildVisitEstimatePdf(a: AppointmentView, items: EstimateI
   return w.save(`${shop.name || LOGO_NAME}${demo ? `. ${DEMO}` : ''}`);
 }
 
-/** Paszport dla kupującego. Dane w `Passport` nie zawierają właściciela, kosztów ani numeru do logowania. */
-export async function buildPassportPdf(p: Passport, demo = false, fonts?: PdfFonts): Promise<Blob> {
+/** Płatny paszport roweru. Dane w `PassportDocument` nie zawierają właściciela ani numeru do logowania, a ceny są tylko w kosztorysach. */
+export async function buildPassportPdf(p: PassportDocument, demo = false, fonts?: PdfFonts): Promise<Blob> {
   const b = p.bicycle, name = (id: string) => requireRegistryEntry(id).displayName;
-  const w = await create(`Paszport roweru: ${b.brand} ${b.model}`, fonts);
+  const w = await create(`Cyfrowy paszport roweru: ${b.brand} ${b.model}`, fonts);
   if (demo) w.text(DEMO, { color: BRAND_INK, bold: true });
-  w.text('Paszport roweru', { size: 26, bold: true, gap: 2 });
+  w.text('Cyfrowy paszport roweru', { size: 26, bold: true, gap: 2 });
   w.text(`${b.brand} ${b.model}`, { size: 15, gap: 12 });
-  w.facts([['Typ', BICYCLE_TYPE_LABELS[b.type]], ['Rok', b.year ? String(b.year) : 'Brak danych'], ['Numer seryjny', b.serialNumber ?? 'Brak danych'], ['Numer ramy', b.frameNumber ?? 'Brak danych'], ['Przebieg', formatKm(b.mileage)], ['Wpisy serwisowe', String(p.entries.length)], ...(p.shopName ? [['Prowadzi serwis', p.shopName] as [string, string]] : []), ['Stan na dzień', formatDate(p.generatedAt)]]);
+  w.facts([['Typ', BICYCLE_TYPE_LABELS[b.type]], ['Rok', b.year ? String(b.year) : 'Brak danych'], ['Numer seryjny', b.serialNumber ?? 'Brak danych'], ['Numer ramy', b.frameNumber ?? 'Brak danych'], ['Przebieg', formatKm(b.mileage)], ['Wpisy serwisowe', String(p.entries.length)], ['Kosztorysy', String(p.estimates.length)], ...(p.shopName ? [['Prowadzi serwis', p.shopName] as [string, string]] : []), ['Stan na dzień', formatDate(p.generatedAt)]]);
 
   w.heading('Gwarancja i przeglądy');
   if (!p.warranties.length) w.text('Brak zapisanej gwarancji.');
@@ -173,7 +173,17 @@ export async function buildPassportPdf(p: Passport, demo = false, fonts?: PdfFon
 
   if (p.recommendations.length) { w.heading('Zalecenia'); w.facts(p.recommendations.map((r): [string, string] => [name(r.componentId), `${r.recommendation}${r.dueDate ? ` Termin: ${formatDate(r.dueDate)}.` : ''}`])); }
 
-  w.heading('Historia serwisowa');
+  w.heading('Kosztorysy');
+  if (!p.estimates.length) w.text('Brak zaakceptowanych kosztorysów.');
+  for (const e of p.estimates) {
+    w.rule(5); w.keep(90);
+    w.text(`${e.number}, ${formatMoney(estimateTotal(e))}`, { size: 11, bold: true, gap: 1 });
+    w.text(`Zaakceptowany ${formatDate(e.acceptedOn)}. ${e.completedAt ? `Naprawa zakończona ${formatDate(e.completedAt)}` : 'Naprawa w toku'}.`, { size: 9, color: MUTED, gap: 3 });
+    w.text(e.diagnosis, { gap: 4 });
+    for (const i of e.items) w.text(`${i.name}${i.quantity > 1 ? `, ${i.quantity} szt.` : ''}: ${formatMoney(i.quantity * i.unitPrice)}${i.reason ? `. ${i.reason}` : ''}`, { x: M + 12, gap: 2 });
+  }
+
+  w.heading('Wyciąg z historii serwisowej');
   if (!p.entries.length) w.text('Brak wpisów.');
   for (const e of p.entries) {
     w.rule(5); w.keep(56);
@@ -183,6 +193,6 @@ export async function buildPassportPdf(p: Passport, demo = false, fonts?: PdfFon
     w.text(`${formatKm(e.mileage)}. Stan po usłudze: ${STATUS_STYLES[e.statusAfter].label.toLowerCase()}`, { size: 9, color: MUTED, gap: 3 });
   }
   w.rule();
-  w.text('Dokument nie zawiera danych właściciela ani kosztów napraw. Przed zakupem porównaj numer ramy z numerem na rowerze.', { size: 9, color: MUTED });
+  w.text('Dokument nie zawiera danych właściciela. Przed zakupem porównaj numer ramy z numerem na rowerze.', { size: 9, color: MUTED });
   return w.save(`${p.shopName || LOGO_NAME}${demo ? `. ${DEMO}` : ''}`);
 }
