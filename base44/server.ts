@@ -22,14 +22,28 @@ export interface Platform {
 /** Zapisujemy tylko trzy formaty, więc typ czytamy z początku pliku, a nie z nagłówka magazynu. */
 const imageType = (b: Uint8Array) => (b[0] === 0xff ? 'image/jpeg' : b[0] === 0x89 ? 'image/png' : 'image/webp');
 
-/** Zdjęcia w prywatnym magazynie Base44. Przeglądarka nigdy nie dostaje ich adresu, tylko plik po kontroli uprawnień. */
+/** Zdjęcia i modele w prywatnym magazynie Base44. Przeglądarka nigdy nie dostaje ich adresu, tylko plik po kontroli uprawnień. */
 export function privatePhotos(entities: Entities, files: Files, download: typeof fetch = (...a) => fetch(...a)): PhotoStorage & PhotoFiles {
   async function upload(name: string, dataUrl: string) {
-    const [, type, body] = /^data:([^;]+);base64,(.+)$/s.exec(dataUrl)!;
-    const bytes = Uint8Array.from(atob(body!), (c) => c.charCodeAt(0));
-    return (await files.UploadPrivateFile({ file: new File([bytes], `${name}.${type!.split('/')[1]}`, { type }) })).file_uri;
+    const comma = dataUrl.indexOf(','), type = dataUrl.slice(5, dataUrl.indexOf(';')), body = dataUrl.slice(comma + 1);
+    const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+    return (await files.UploadPrivateFile({ file: new File([bytes], `${name}.${type === 'model/gltf-binary' ? 'glb' : type.split('/')[1]}`, { type }) })).file_uri;
+  }
+  async function fetched(uri: unknown) {
+    const { signed_url } = await files.CreateFileSignedUrl({ file_uri: String(uri), expires_in: 60 });
+    const r = await download(signed_url);
+    if (!r.ok) throw new Error(`Magazyn plików odpowiedział ${r.status}`);
+    return new Uint8Array(await r.arrayBuffer());
   }
   return {
+    async saveModel(bicycleId, fileId, file) {
+      await entities.ModelFile!.bulkCreate([{ key: fileId, file: await upload(fileId, file) }]);
+      return `${API_BASE}/models/${bicycleId}/${fileId}`;
+    },
+    async readModel(fileId) {
+      const { items: [row] } = await entities.ModelFile!.filter({ key: fileId }, { limit: 1 });
+      return row ? fetched(row.file) : null;
+    },
     async save(id, image, thumbnail) {
       const [large, small] = await Promise.all([upload(id, image), upload(`${id}-s`, thumbnail)]);
       await entities.PhotoFile!.bulkCreate([{ key: id, image: large, thumbnail: small }]);
@@ -38,10 +52,7 @@ export function privatePhotos(entities: Entities, files: Files, download: typeof
     async read(id, size) {
       const { items: [row] } = await entities.PhotoFile!.filter({ key: id }, { limit: 1 });
       if (!row) return null;
-      const { signed_url } = await files.CreateFileSignedUrl({ file_uri: String(row[size]), expires_in: 60 });
-      const r = await download(signed_url);
-      if (!r.ok) throw new Error(`Magazyn zdjęć odpowiedział ${r.status}`);
-      const body = new Uint8Array(await r.arrayBuffer());
+      const body = await fetched(row[size]);
       return { body, type: imageType(body) };
     },
   };

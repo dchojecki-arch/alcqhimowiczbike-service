@@ -168,6 +168,21 @@ export type PassportView = z.infer<typeof passportViewSchema>;
 export const passportOrderInput = z.object({ bicycleId: id, action: z.enum(['REQUEST', 'PAY', 'CANCEL']) });
 export type PassportOrderInput = z.infer<typeof passportOrderInput>;
 
+/* ---- Twój rower w 3D ---- */
+
+/** Płatny model konkretnego roweru. Powstaje poza aplikacją, a serwis wgrywa gotowy plik GLB. Zasady zamówienia są takie jak w paszporcie. */
+export const modelOrderSchema = passportOrderSchema.extend({ /** Adres pliku modelu. Ma go tylko opłacone zamówienie. */ modelUrl: z.string().nullable() });
+export type ModelOrder = z.infer<typeof modelOrderSchema>;
+/** Przeglądarka dowiaduje się tylko, czy model jest gotowy. Adres pliku dostaje wyłącznie scena 3D. */
+export const modelOrderViewSchema = passportOrderSchema.extend({ ready: z.boolean() });
+export type ModelOrderView = z.infer<typeof modelOrderViewSchema>;
+export const modelOfferSchema = z.object({ price: money, order: modelOrderViewSchema.nullable() });
+export type ModelOffer = z.infer<typeof modelOfferSchema>;
+export const MODEL_MAX_BYTES = 8 * 1024 * 1024;
+export const MODEL_DATA_PREFIX = 'data:model/gltf-binary;base64,';
+export const uploadModelInput = z.object({ bicycleId: id, file: z.string().regex(/^data:model\/gltf-binary;base64,[A-Za-z0-9+/]+=*$/, 'Wybierz plik modelu .glb') });
+export type UploadModelInput = z.infer<typeof uploadModelInput>;
+
 /* ---- Części, rowery i dostęp ---- */
 
 export const saveComponentInput = z.object({
@@ -261,9 +276,12 @@ const PRICES: readonly (readonly [string, number, number?])[] = [
 ];
 /** Cena cyfrowego paszportu roweru podana przez właściciela: 89 zł. */
 const PASSPORT_PRICE = 8900;
+/** Cena modelu „Twój rower w 3D” podana przez właściciela: 49 zł. */
+const MODEL_PRICE = 4900;
 export const shopSettingsSchema = z.object({
   info: shopInfoSchema, prices: priceListSchema, loyalty: loyaltyRulesSchema, booking: bookingRulesSchema,
   passportPrice: money.min(100, 'Podaj co najmniej 1 zł').default(PASSPORT_PRICE),
+  modelPrice: money.min(100, 'Podaj co najmniej 1 zł').default(MODEL_PRICE),
 });
 export type ShopSettings = z.infer<typeof shopSettingsSchema>;
 /** Ustawienia początkowe. Marki i systemy podał właściciel, a kontakt i pakiety pochodzą ze strony alchimowiczbike.pl/serwis. Zmienia je panel „Serwis”. */
@@ -289,6 +307,7 @@ export const DEFAULT_SETTINGS: ShopSettings = {
   loyalty: { enabled: true, stampsRequired: 8, reward: 'Rabat 200 zł', labourOver: 25000, partsOver: 50000 },
   booking: DEFAULT_BOOKING,
   passportPrice: PASSPORT_PRICE,
+  modelPrice: MODEL_PRICE,
 };
 
 /** Wszystko, co można wybrać jako usługę: najpierw pakiety, potem cennik. */

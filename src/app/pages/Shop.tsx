@@ -71,6 +71,7 @@ function SettingsForm({ initial }: { initial: ShopSettings }) {
   const [loyalty, setLoyalty] = useState({ ...initial.loyalty, stampsRequired: String(initial.loyalty.stampsRequired), labourOver: amount(initial.loyalty.labourOver), partsOver: amount(initial.loyalty.partsOver) });
   const [booking, setBooking] = useState({ ...initial.booking, dailyLimit: String(initial.booking.dailyLimit), leadDays: String(initial.booking.leadDays) });
   const [passportPrice, setPassportPrice] = useState(amount(initial.passportPrice));
+  const [modelPrice, setModelPrice] = useState(amount(initial.modelPrice));
   const [dayOff, setDayOff] = useState('');
   const setDay = (n: number, d: { from: string; to: string } | null) => setBooking((x) => ({ ...x, days: x.days.map((y, i) => (i === n ? d : y)) }));
   const whole = (t: string) => (/^\d+$/.test(t.trim()) ? Number(t) : -1);
@@ -79,7 +80,7 @@ function SettingsForm({ initial }: { initial: ShopSettings }) {
   const line = (k: 'name' | 'phone' | 'email' | 'address' | 'hours' | 'website', label: string, type = 'text') => <Field label={label} error={errors[`info.${k}`]}>{(p) => <input {...p} type={type} value={info[k]} onChange={(e) => setInfo((x) => ({ ...x, [k]: e.target.value }))} />}</Field>;
   const limit = (k: 'labourOver' | 'partsOver', label: string) => <Field label={label} error={errors[`loyalty.${k}`] && 'Podaj kwotę, na przykład 250'}>{(p) => <input {...p} inputMode="decimal" value={loyalty[k]} onChange={(e) => setLoyalty((x) => ({ ...x, [k]: e.target.value }))} />}</Field>;
   return (
-    <form className="page-list" noValidate onSubmit={(e) => { e.preventDefault(); void save(() => repository.saveSettings({ info: { ...info, brands: lines(brands), ebikeSystems: lines(systems), services: filled.map(({ name, description, price }) => ({ name, description, ...priceOf(price) })) }, prices: priced.map((s) => { const p = priceOf(s.price); return { name: s.name, price: p.price ?? -1, priceTo: p.priceTo }; }), loyalty: { ...loyalty, stampsRequired: Number(loyalty.stampsRequired) || 0, labourOver: grosze(loyalty.labourOver), partsOver: grosze(loyalty.partsOver) }, booking: { ...booking, dailyLimit: whole(booking.dailyLimit), leadDays: whole(booking.leadDays) }, passportPrice: grosze(passportPrice) ?? -1 }), 'Ustawienia zapisane.'); }}>
+    <form className="page-list" noValidate onSubmit={(e) => { e.preventDefault(); void save(() => repository.saveSettings({ info: { ...info, brands: lines(brands), ebikeSystems: lines(systems), services: filled.map(({ name, description, price }) => ({ name, description, ...priceOf(price) })) }, prices: priced.map((s) => { const p = priceOf(s.price); return { name: s.name, price: p.price ?? -1, priceTo: p.priceTo }; }), loyalty: { ...loyalty, stampsRequired: Number(loyalty.stampsRequired) || 0, labourOver: grosze(loyalty.labourOver), partsOver: grosze(loyalty.partsOver) }, booking: { ...booking, dailyLimit: whole(booking.dailyLimit), leadDays: whole(booking.leadDays) }, passportPrice: grosze(passportPrice) ?? -1, modelPrice: grosze(modelPrice) ?? -1 }), 'Ustawienia zapisane.'); }}>
       <section className="card glass form"><h3>Firma</h3>
         {line('name', 'Nazwa serwisu')}
         <Field label="O serwisie" error={errors['info.about']} hint="Czym się zajmujesz i czego jesteś przedstawicielem.">{(p) => <textarea {...p} rows={3} value={info.about} onChange={(e) => setInfo((x) => ({ ...x, about: e.target.value }))} />}</Field>
@@ -125,8 +126,9 @@ function SettingsForm({ initial }: { initial: ShopSettings }) {
         <Field label="Liczba pieczątek do nagrody" error={errors['loyalty.stampsRequired']}>{(p) => <input {...p} inputMode="numeric" value={loyalty.stampsRequired} onChange={(e) => setLoyalty((x) => ({ ...x, stampsRequired: e.target.value }))} />}</Field>
         <Field label="Nagroda" error={errors['loyalty.reward']}>{(p) => <input {...p} value={loyalty.reward} onChange={(e) => setLoyalty((x) => ({ ...x, reward: e.target.value }))} />}</Field>
       </section>
-      <section className="card glass form"><h3>Cyfrowy paszport roweru</h3>
-        <Field label="Cena paszportu (zł)" error={errors.passportPrice && 'Podaj kwotę co najmniej 1 zł'} hint="Jednorazowo za rower. Zmiana nie dotyczy złożonych już zamówień.">{(p) => <input {...p} inputMode="decimal" value={passportPrice} onChange={(e) => setPassportPrice(e.target.value)} />}</Field>
+      <section className="card glass form"><h3>Płatne dodatki do roweru</h3>
+        <Field label="Cena cyfrowego paszportu (zł)" error={errors.passportPrice && 'Podaj kwotę co najmniej 1 zł'} hint="Jednorazowo za rower. Zmiana nie dotyczy złożonych już zamówień.">{(p) => <input {...p} inputMode="decimal" value={passportPrice} onChange={(e) => setPassportPrice(e.target.value)} />}</Field>
+        <Field label="Cena modelu „Twój rower w 3D” (zł)" error={errors.modelPrice && 'Podaj kwotę co najmniej 1 zł'} hint="Jednorazowo za rower. Zmiana nie dotyczy złożonych już zamówień.">{(p) => <input {...p} inputMode="decimal" value={modelPrice} onChange={(e) => setModelPrice(e.target.value)} />}</Field>
       </section>
       {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
       <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Zapisywanie' : 'Zapisz ustawienia'}</button>

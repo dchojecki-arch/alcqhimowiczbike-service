@@ -19,7 +19,7 @@ export const roleSchema = z.enum(ROLES);
 export type Role = z.infer<typeof roleSchema>;
 
 export const PERMISSIONS = ['bike:read', 'issue:create', 'entry:create', 'entry:correct', 'status:update', 'photo:upload', 'recommendation:manage',
-  'estimate:write', 'estimate:decide', 'component:edit', 'shop:manage', 'booking:request', 'passport:order', 'workshop:manage'] as const;
+  'estimate:write', 'estimate:decide', 'component:edit', 'shop:manage', 'booking:request', 'passport:order', 'model:order', 'workshop:manage'] as const;
 export const permissionSchema = z.enum(PERMISSIONS);
 export type Permission = z.infer<typeof permissionSchema>;
 
@@ -178,7 +178,8 @@ export type UploadPhotoInput = z.infer<typeof uploadPhotoInput>;
 export const bicycleOverviewSchema = z.object({ bicycle: bicycleSchema, customerName: z.string() });
 export type BicycleOverview = z.infer<typeof bicycleOverviewSchema>;
 
-export const bicycleModelSchema = z.object({ bicycleId: id, model3DId: id.nullable(), manifestUrl: z.string().nullable() });
+export const bicycleModelSchema = z.object({ bicycleId: id, model3DId: id.nullable(), manifestUrl: z.string().nullable(),
+  /** Model wykonany dla tego roweru. Gdy jest, scena pokazuje go zamiast poglądowego. */ ownModelUrl: z.string().nullable() });
 export type BicycleModel = z.infer<typeof bicycleModelSchema>;
 
 export const componentSummarySchema = z.object({

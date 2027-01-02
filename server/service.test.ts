@@ -116,7 +116,7 @@ describe.each<[string, () => Promise<Store>]>([['pamięć', memoryStore], ['Post
   it('niepełne dane nie psują odczytu', async () => {
     const d = await s.getComponentDetails(TECH, 'bic_nomodel', 'saddle');
     expect(d).toMatchObject({ component: { status: 'UNKNOWN', manufacturer: null }, lastServiceDate: null, nextInspection: null, mileageAtLastEntry: null });
-    expect(await s.getBicycleModel(TECH, 'bic_nomodel')).toEqual({ bicycleId: 'bic_nomodel', model3DId: null, manifestUrl: null });
+    expect(await s.getBicycleModel(TECH, 'bic_nomodel')).toEqual({ bicycleId: 'bic_nomodel', model3DId: null, manifestUrl: null, ownModelUrl: null });
     await expect(s.getComponentDetails(TECH, 'bic_nomodel', 'motor')).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await expect(s.getComponentDetails(TECH, 'bic_nomodel', "x' or 1=1")).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });

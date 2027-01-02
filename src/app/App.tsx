@@ -142,7 +142,7 @@ function Shell({ backend, repository, onAgain, demoSwitch }: { backend: AppBacke
       <main>
         {failed?.error && !expired && <div className="explorer-message"><ErrorNote error={failed.error} onRetry={failed.retry} /></div>}
         {bikes.data?.length === 0 && !empty && <div className="explorer-message"><div className="note"><p className="note-title">Nie masz jeszcze rowerów</p><p>Serwis doda rower przy pierwszej wizycie.</p></div></div>}
-        {app && !Page && <BicycleExplorer key={`${app.overview.bicycle.id}/${part ?? ''}`} repository={repository} session={app.session} bicycleId={app.overview.bicycle.id} saveFile={saveFile} demo={app.demo} initialComponentId={part} onChange={refresh} />}
+        {app && !Page && <BicycleExplorer key={`${app.overview.bicycle.id}/${part ?? ''}`} repository={repository} session={app.session} bicycleId={app.overview.bicycle.id} saveFile={saveFile} demo={app.demo} initialComponentId={part} onChange={refresh} onOrderModel={() => open('passport', { intent: 'model' })} />}
         {app && Page && <Suspense fallback={<div className="page"><div className="page-inner"><Skeleton lines={6} /></div></div>}><Page key={WITHOUT_BIKE.includes(shown) ? shown : `${shown}/${app.overview.bicycle.id}`} /></Suspense>}
         <div className="toast-region" role="status" aria-live="polite">{toast && <div key={toast.n} className="toast glass" data-tone={toast.tone}>{toast.text}<button type="button" className="icon-button" aria-label="Zamknij komunikat" onClick={() => setToast(null)}><Icon name="close" size={16} /></button></div>}</div>
       </main>

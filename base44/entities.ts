@@ -5,7 +5,7 @@ import type { TableName } from '../src/backend/store';
 export const ENTITY: Record<TableName, string> = {
   users: 'Account', customers: 'Customer', bicycles: 'Bicycle', components: 'BikePart', orders: 'ServiceOrder', history: 'ServiceEntry', photos: 'Photo', recommendations: 'Recommendation', issues: 'Issue',
   audit: 'AuditLog', estimates: 'Estimate', warranties: 'Warranty', inspections: 'Inspection', loyaltyEvents: 'LoyaltyEvent', notifications: 'Notification', deliveries: 'Delivery', settings: 'ShopSettings',
-  appointments: 'Appointment', serviceCards: 'ServiceCard', dayMarks: 'DayMark', visits: 'AppVisit', passports: 'PassportOrder', credentials: 'Credential', sessions: 'LoginSession', loginAttempts: 'LoginAttempt',
+  appointments: 'Appointment', serviceCards: 'ServiceCard', dayMarks: 'DayMark', visits: 'AppVisit', passports: 'PassportOrder', models: 'ModelOrder', credentials: 'Credential', sessions: 'LoginSession', loginAttempts: 'LoginAttempt',
 };
 /** Pole `id` nadaje Base44, więc własny identyfikator trzymamy w `key`. */
 export const field = (column: string) => (column === 'id' ? 'key' : column);
@@ -24,6 +24,7 @@ export function entitySchemas() {
   return [
     ...(Object.keys(ENTITY) as TableName[]).map((t) => schema(ENTITY[t], Object.fromEntries(Object.entries(COLUMNS[t] as Record<string, Kind>).map(([c, kind]) => [field(c), TYPES[kind]])))),
     schema('PhotoFile', { key: text, image: text, thumbnail: text }),
+    schema('ModelFile', { key: text, file: text }),
     schema('WriteLock', { key: text, token: text, expiresAt: { type: 'number' }, journal: text }),
   ];
 }

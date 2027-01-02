@@ -16,7 +16,7 @@ const RELEASED_DAYS = 30;
 const at = (a: Pick<Appointment, 'day' | 'hour'>) => `${plDate(a.day)} o ${a.hour}`;
 
 /** Kalendarz i karta serwisowa. Każda metoda sama sprawdza uprawnienia i dostęp do roweru. */
-export function createWorkshopService({ store, now, newId, guards }: ShopContext) {
+export function createWorkshopService({ store, now, newId, guards }: Omit<ShopContext, 'photos'>) {
   const { requirePermission, bicycleFor, audit, notify, today } = guards;
   const stamp = () => now().toISOString();
 

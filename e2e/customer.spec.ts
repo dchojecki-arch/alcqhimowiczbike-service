@@ -101,6 +101,32 @@ test('paszport: klient zamawia za 89 zł, serwis potwierdza wpłatę, klient pob
   expect(pdf.getPageCount()).toBeGreaterThan(1);
 });
 
+test('rower w 3D: klient zamawia za 49 zł, serwis potwierdza wpłatę i wgrywa model, klient ogląda go w aplikacji', async ({ page }) => {
+  await open(page, '?rola=klient');
+  const views = page.getByRole('navigation', { name: 'Widoki' });
+  const card = page.getByRole('region', { name: 'Twój rower w 3D' }), offer = page.getByRole('article', { name: 'Stan roweru' }).getByRole('button', { name: 'Twój rower w 3D' });
+  if (await offer.isVisible()) { await offer.click(); await expect(card).toBeInViewport(); } else await views.getByRole('button', { name: 'Paszport' }).click();
+  await card.getByRole('button', { name: 'Zamów za 49 zł' }).click();
+  await expect(card).toContainText('Czeka na wpłatę 49 zł');
+  await as(page, 'Serwisant');
+  const file = card.locator('input[type=file]');
+  await expect(card.getByRole('button', { name: 'Potwierdź wpłatę 49 zł' })).toBeVisible();
+  await expect(file).toHaveCount(0);
+  await card.getByRole('button', { name: 'Potwierdź wpłatę 49 zł' }).click();
+  await page.getByRole('button', { name: 'Tak, wpłata przyjęta' }).click();
+  await expect(card).toContainText('Opłacony');
+  await file.setInputFiles({ name: 'rower.glb', mimeType: '', buffer: Buffer.from('to nie jest model') });
+  await expect(card.getByRole('alert')).toContainText('To nie jest kompletny plik modelu');
+  await file.setInputFiles('public/models/bicycles/full-suspension-bike/model.glb');
+  await expect(card.getByText('Wgraj nową wersję')).toBeVisible();
+  await as(page, 'Klient');
+  await expect(file).toHaveCount(0);
+  await card.getByRole('button', { name: 'Zobacz rower w 3D' }).click();
+  await expect(page.locator('.stage')).toHaveAttribute('data-model', 'ready', { timeout: 45_000 });
+  await expect(offer).toHaveCount(0);
+  await expect(page.getByText(/pobierz/i)).toHaveCount(0);
+});
+
 test('serwisant zapisuje przegląd gwarancyjny i dodaje gwarancję', async ({ page }) => {
   await open(page, `${technician}#paszport`, false);
   await page.getByRole('button', { name: 'Zapisz przegląd' }).click();

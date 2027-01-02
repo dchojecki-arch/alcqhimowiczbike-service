@@ -4,7 +4,7 @@ import {
   recommendationSchema, serviceBookSchema, serviceHistorySchema, serviceOrderSchema, sessionSchema, type User,
 } from '../domain/entities';
 import {
-  accessSchema, channelsSchema, deliveryViewSchema, customerDetailsSchema, customerRowSchema, estimateSchema, inspectionSchema, loyaltyCardSchema, notificationSchema, passportDocumentSchema, passportOrderSchema, passportViewSchema, shopSettingsSchema, staffAccessSchema, staffSchema, warrantyViewSchema,
+  accessSchema, channelsSchema, deliveryViewSchema, customerDetailsSchema, customerRowSchema, estimateSchema, inspectionSchema, loyaltyCardSchema, modelOfferSchema, modelOrderViewSchema, notificationSchema, passportDocumentSchema, passportOrderSchema, passportViewSchema, shopSettingsSchema, staffAccessSchema, staffSchema, warrantyViewSchema,
 } from '../domain/shop';
 import { statsSchema } from '../domain/stats';
 import { appointmentSchema, appointmentViewSchema, bookingDaySchema, dayMarkSchema, intakeSchema, repairStateSchema, serviceCardSchema, serviceCardViewSchema } from '../domain/workshop';
@@ -41,6 +41,9 @@ export const ROUTES = {
   getPassport: { method: 'GET', path: '/bicycles/:bicycleId/passport', response: passportViewSchema, run: (s, u, p) => s.getPassport(u, p.bicycleId!) },
   getPassportDocument: { method: 'GET', path: '/bicycles/:bicycleId/passport/document', response: passportDocumentSchema, run: (s, u, p) => s.getPassportDocument(u, p.bicycleId!) },
   changePassportOrder: { method: 'POST', path: '/passport-orders', response: passportOrderSchema, run: (s, u, _p, b) => s.changePassportOrder(u, b) },
+  getModelOffer: { method: 'GET', path: '/bicycles/:bicycleId/model-offer', response: modelOfferSchema, run: (s, u, p) => s.getModelOffer(u, p.bicycleId!) },
+  changeModelOrder: { method: 'POST', path: '/model-orders', response: modelOrderViewSchema, run: (s, u, _p, b) => s.changeModelOrder(u, b) },
+  uploadModel: { method: 'POST', path: '/model-orders/file', response: modelOrderViewSchema, run: (s, u, _p, b) => s.uploadModel(u, b) },
   getWarranties: { method: 'GET', path: '/bicycles/:bicycleId/warranties', response: z.array(warrantyViewSchema), run: (s, u, p) => s.getWarranties(u, p.bicycleId!) },
   addWarranty: { method: 'POST', path: '/warranties', response: warrantyViewSchema, run: (s, u, _p, b) => s.addWarranty(u, b) },
   completeInspection: { method: 'POST', path: '/warranties/inspections', response: inspectionSchema, run: (s, u, _p, b) => s.completeInspection(u, b) },

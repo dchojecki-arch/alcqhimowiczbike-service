@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { createAuth } from '../src/backend/auth';
 import { emptySnapshot } from '../src/backend/store';
 import { buildDemoSnapshot } from '../src/data/demo';
-import { CLIENT, entry, NOW, serviceOn, TECH } from '../src/test/fixtures';
+import { CLIENT, entry, modelData, NOW, serviceOn, TECH } from '../src/test/fixtures';
 import { fakeBase44, type FakeOptions } from './fake';
+import { privatePhotos } from './server';
 import { Base44Store } from './store';
 
 const demo = async (o?: FakeOptions) => fakeBase44(await buildDemoSnapshot([], NOW), o);
@@ -54,6 +55,23 @@ describe('baza Base44', () => {
     await order(TECH, 'PAY');
     expect(tables.PassportOrder!.find((r) => r.key === 'bic_mtb')).toMatchObject({ status: 'PAID', price: 8900 });
     expect((await s.getPassportDocument(CLIENT, 'bic_mtb')).bicycle.model).toBe('Trail 29');
+  });
+
+  it('rower w 3D: zamówienie, wpłata i plik modelu w prywatnym magazynie', async () => {
+    const { store, tables, entities } = await demo();
+    const stored = new Map<string, File>(), glb = await modelData();
+    const files = privatePhotos(entities, { UploadPrivateFile: async ({ file }) => { stored.set('private/1', file); return { file_uri: 'private/1' }; }, CreateFileSignedUrl: async ({ file_uri }) => ({ signed_url: file_uri }) }, async (uri) => new Response(stored.get(String(uri))));
+    const s = serviceOn(store, undefined, files);
+    await s.changeModelOrder(CLIENT, { bicycleId: 'bic_mtb', action: 'REQUEST' });
+    await s.changeModelOrder(TECH, { bicycleId: 'bic_mtb', action: 'PAY' });
+    await s.uploadModel(TECH, { bicycleId: 'bic_mtb', file: glb });
+    const url = (await s.getBicycleModel(CLIENT, 'bic_mtb')).ownModelUrl!, id = url.split('/').at(-1)!;
+    expect(url).toBe(`/api/public-routes/serwis/models/bic_mtb/${id}`);
+    expect(tables.ModelOrder!.find((r) => r.key === 'bic_mtb')).toMatchObject({ status: 'PAID', price: 4900, modelUrl: url });
+    expect(stored.get('private/1')!.name).toBe(`${id}.glb`);
+    expect(Buffer.from((await files.readModel(id))!).toString('base64')).toBe(glb.split(',')[1]);
+    await s.changeModelOrder(TECH, { bicycleId: 'bic_mtb', action: 'CANCEL' });
+    await expect(s.assertModelAccess(CLIENT, 'bic_mtb', id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
   it('porzucona blokada wygasa, a spóźniony zapis zostaje odrzucony', async () => {

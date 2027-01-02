@@ -4,8 +4,8 @@ import type {
 } from '../domain/entities';
 
 import type {
-  Access, AddWarrantyInput, ChangePasswordInput, Channels, DeliveryView, CompleteInspectionInput, CreateBicycleInput, CustomerDetails, CustomerRow, DecideEstimateInput, Estimate, LoyaltyCard, LoyaltyInput, MessageInput, Notification,
-  PassportDocument, PassportOrder, PassportOrderInput, PassportView, SaveComponentInput, SaveCustomerInput, SaveEstimateInput, ShopInfo, ShopSettings, Staff, StaffAccess, StaffInput, UpdateBicycleInput, WarrantyInspection, WarrantyView,
+  Access, AddWarrantyInput, ChangePasswordInput, Channels, DeliveryView, CompleteInspectionInput, CreateBicycleInput, CustomerDetails, CustomerRow, DecideEstimateInput, Estimate, LoyaltyCard, LoyaltyInput, MessageInput, ModelOffer, ModelOrderView, Notification,
+  PassportDocument, PassportOrder, PassportOrderInput, PassportView, SaveComponentInput, SaveCustomerInput, SaveEstimateInput, ShopInfo, ShopSettings, Staff, StaffAccess, StaffInput, UpdateBicycleInput, UploadModelInput, WarrantyInspection, WarrantyView,
 } from '../domain/shop';
 import type { Stats } from '../domain/stats';
 import type {
@@ -55,6 +55,10 @@ export interface BikeRepository {
   /** Treść płatnego PDF. Serwer wydaje ją dopiero po potwierdzeniu wpłaty. */
   getPassportDocument(bicycleId: string): Promise<PassportDocument>;
   changePassportOrder(input: PassportOrderInput): Promise<PassportOrder>;
+  getModelOffer(bicycleId: string): Promise<ModelOffer>;
+  changeModelOrder(input: PassportOrderInput): Promise<ModelOrderView>;
+  /** Gotowy model GLB. Serwis wgrywa go po potwierdzeniu wpłaty. */
+  uploadModel(input: UploadModelInput): Promise<ModelOrderView>;
   getWarranties(bicycleId: string): Promise<WarrantyView[]>;
   addWarranty(input: AddWarrantyInput): Promise<WarrantyView>;
   completeInspection(input: CompleteInspectionInput): Promise<WarrantyInspection>;
