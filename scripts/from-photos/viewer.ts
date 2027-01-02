@@ -68,7 +68,7 @@ const pictures = (parser: GLTFParser) => ({
 });
 const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register(pictures).parseAsync(Uint8Array.from(atob(data.glb), (c) => c.charCodeAt(0)).buffer, '');
 const bike = gltf.scene;
-bike.traverse((o) => { if (o instanceof THREE.Mesh) { const flat = (o.material as THREE.Material).transparent; o.castShadow = !flat; o.receiveShadow = true; if (flat) (o.material as THREE.Material).depthWrite = false; } });
+bike.traverse((o) => { if (o instanceof THREE.Mesh) { const m = o.material as THREE.Material, flat = m.alphaTest > 0; o.castShadow = !flat; o.receiveShadow = true; if (flat) Object.assign(m, { alphaTest: 0, transparent: true, depthWrite: false }); } });
 scene.add(bike);
 /** Co dwudziesty wierzchołek wystarcza, żeby znać obrys roweru. */
 const hull: THREE.Vector3[] = [];

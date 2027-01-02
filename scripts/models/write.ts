@@ -95,7 +95,9 @@ export async function writeModel(spec: BikeSpec, info: ModelInfo, decals: Decal[
     let m = pictures.get(d.name);
     if (!m) {
       doc.createExtension(EXTTextureWebP).setRequired(true);
-      m = doc.createMaterial(`napis_${d.name}`).setBaseColorTexture(doc.createTexture(d.name).setImage(d.image).setMimeType('image/webp')).setMetallicFactor(0).setRoughnessFactor(0.45).setAlphaMode('BLEND');
+      m = doc.createMaterial(`napis_${d.name}`).setBaseColorTexture(doc.createTexture(d.name).setImage(d.image).setMimeType('image/webp')).setMetallicFactor(0).setRoughnessFactor(0.45)
+        // Aplikacja sama włącza i wyłącza przezroczystość części, więc BLEND zamieniałby tło napisu w czarne pole. Próg działa zawsze.
+        .setAlphaMode('MASK').setAlphaCutoff(0.35);
       m.getBaseColorTextureInfo()!.setWrapS(33071).setWrapT(33071);
       pictures.set(d.name, m);
     }
